@@ -1,0 +1,58 @@
+import { useState } from 'react'
+import { KeyRound } from 'lucide-react'
+import { toast } from 'sonner'
+import { Field, Input, Modal } from './ui'
+import { tryApi } from '@/lib/api'
+
+export function ChangePasswordDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [oldP, setOld] = useState('')
+  const [newP, setNew] = useState('')
+  const [rep, setRep] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const save = async () => {
+    if (newP !== rep) return toast.error('كلمتا المرور غير متطابقتين')
+    setBusy(true)
+    const ok = await tryApi('auth:changePassword', oldP, newP)
+    setBusy(false)
+    if (ok !== undefined) {
+      toast.success('تم تغيير كلمة المرور')
+      setOld('')
+      setNew('')
+      setRep('')
+      onClose()
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="sm"
+      title="تغيير كلمة المرور"
+      icon={<KeyRound className="h-5 w-5" />}
+      footer={
+        <>
+          <button className="btn btn-soft" onClick={onClose}>
+            إلغاء
+          </button>
+          <button className="btn btn-primary" disabled={busy || !oldP || !newP} onClick={save}>
+            حفظ
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <Field label="كلمة المرور الحالية">
+          <Input type="password" value={oldP} onChange={(e) => setOld(e.target.value)} autoFocus />
+        </Field>
+        <Field label="كلمة المرور الجديدة">
+          <Input type="password" value={newP} onChange={(e) => setNew(e.target.value)} />
+        </Field>
+        <Field label="تأكيد كلمة المرور الجديدة">
+          <Input type="password" value={rep} onChange={(e) => setRep(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
+        </Field>
+      </div>
+    </Modal>
+  )
+}

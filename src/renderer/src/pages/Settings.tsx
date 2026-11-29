@@ -1,0 +1,218 @@
+import { useEffect, useState } from 'react'
+import { Settings as SettingsIcon, Save, FolderOpen, DatabaseBackup, RotateCcw, FileSpreadsheet, Database, ImageUp, Palette, Receipt, Info } from 'lucide-react'
+import { toast } from 'sonner'
+import { useAuth } from '@/lib/auth'
+import { api, tryApi } from '@/lib/api'
+import { useApi } from '@/lib/hooks'
+import { Card, clsx, confirm, Field, Input, Modal, NumberInput, PageHeader, Segmented, Select, Spinner } from '@/components/ui'
+import type { BackupFile, Settings } from '@shared/types'
+
+interface Info {
+  db: string
+  backups: string
+  userDir: string
+  version: string
+  stats: { name: string; n: number }[]
+}
+
+export default function SettingsPage() {
+  const { settings, refreshSettings, setTheme, logout } = useAuth()
+  const [s, setS] = useState<Settings | null>(settings)
+  const [logo, setLogo] = useState('')
+  const { data: info, reload: reloadInfo } = useApi<Info>('settings:info', [])
+  const [restoreOpen, setRestoreOpen] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
+
+  useEffect(() => setS(settings), [settings])
+  useEffect(() => {
+    api<string>('settings:logo').then(setLogo).catch(() => undefined)
+  }, [])
+
+  if (!s) return null
+  const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setS({ ...s, [k]: v })
+
+  const save = async () => {
+    const { theme: _t, ...rest } = s
+    if ((await tryApi('settings:save', rest)) !== undefined) {
+      await refreshSettings()
+      reloadInfo()
+      toast.success('تم حفظ الإعدادات')
+    }
+  }
+
+  const backup = async () => {
+    setBusy('backup')
+    const p = await tryApi<string>('backup:create')
+    setBusy(null)
+    if (p) toast.success(`تم إنشاء نسخة احتياطية مشفّرة`, { description: p })
+  }
+
+  const legacy = async () => {
+    const file = await tryApi<string | null>('backup:pickFile')
+    if (!file) return
+    const ok = await confirm({
+      title: 'استيراد بيانات النظام القديم',
+      danger: true,
+      confirmText: 'استيراد واستبدال',
+      message: (
+        <>
+          سيتم <b>استبدال كل البيانات الحالية</b> ببيانات الملف:
+          <div className="my-2 rounded-lg bg-slate-100 p-2 font-mono text-xs dark:bg-slate-800" dir="ltr">{file}</div>
+          تُؤخذ نسخة احتياطية من البيانات الحالية تلقائياً قبل الاستيراد، وستحتاج لتسجيل الدخول من جديد (بحسابات النظام القديم).
+        </>
+      )
+    })
+    if (!ok) return
+    setBusy('legacy')
+    const r = await tryApi<{ regions: number; stores: number; tenants: number; payments: number; employees: number }>('import:legacy', file)
+    setBusy(null)
+    if (r) {
+      toast.success(`تم الاستيراد: ${r.regions} منطقة، ${r.stores} متجر، ${r.tenants} مستأجر، ${r.payments} دفعة`, { duration: 8000 })
+      await logout()
+    }
+  }
+
+  const excel = async () => {
+    setBusy('excel')
+    const r = await tryApi<{ regions: number; stores: number; tenants: number; skipped: number } | null>('import:excel')
+    setBusy(null)
+    if (r) {
+      toast.success(`تمت إضافة ${r.regions} منطقة، ${r.stores} متجر، ${r.tenants} مستأجر${r.skipped ? ` — تم تجاهل ${r.skipped} صف مكرر أو ناقص` : ''}`, { duration: 8000 })
+      reloadInfo()
+    }
+  }
+
+  const statName: Record<string, string> = { regions: 'منطقة', stores: 'متجر', tenants: 'مستأجر', payments: 'دفعة' }
+
+  return (
+    <div className="fade-in">
+      <PageHeader
+        icon={<SettingsIcon className="h-5 w-5" />}
+        title="إعدادات النظام"
+        actions={<button className="btn btn-primary" onClick={save}><Save className="h-4 w-4" /> حفظ الإعدادات</button>}
+      />
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        <Card title={<span className="flex items-center gap-2"><Receipt className="h-4 w-4 text-brand-500" /> الإيصالات وقواعد السداد</span>} bodyClass="p-5">
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="اسم الجهة (يظهر على الإيصالات والتقارير)" className="col-span-2"><Input value={s.office_name} onChange={(e) => set('office_name', e.target.value)} /></Field>
+            <Field label="عنوان الإيصال"><Input value={s.receipt_title} onChange={(e) => set('receipt_title', e.target.value)} /></Field>
+            <Field label="العملة"><Input value={s.currency} onChange={(e) => set('currency', e.target.value)} /></Field>
+            <Field label="نسبة غرامة التأخير (%)"><NumberInput value={s.penalty_rate} onChange={(v) => set('penalty_rate', Number(v))} /></Field>
+            <Field label="يوم الاستحقاق في الشهر" hint="يُعتبر الشهر متأخراً بعد هذا اليوم"><NumberInput value={s.due_day} onChange={(v) => set('due_day', Number(v))} /></Field>
+            <Field label="عدد نسخ الإيصال عند الطباعة">
+              <Select value={s.receipt_copies} onChange={(e) => set('receipt_copies', Number(e.target.value))}>
+                <option value={1}>نسخة واحدة</option>
+                <option value={2}>نسختان</option>
+                <option value={3}>ثلاث نسخ</option>
+              </Select>
+            </Field>
+            <div>
+              <span className="label">شعار الإيصال</span>
+              <div className="flex items-center gap-3">
+                {logo && <img src={logo} className="h-10 w-10 rounded-lg border border-slate-200 object-cover dark:border-slate-700" />}
+                <button className="btn btn-outline btn-sm" onClick={async () => { const l = await tryApi<string | null>('settings:pickLogo'); if (l) { setLogo(l); toast.success('تم تغيير الشعار') } }}><ImageUp className="h-3.5 w-3.5" /> تغيير</button>
+              </div>
+            </div>
+          </div>
+        </Card>
+
+        <div className="space-y-6">
+          <Card title={<span className="flex items-center gap-2"><Palette className="h-4 w-4 text-brand-500" /> المظهر</span>} bodyClass="p-5">
+            <Segmented value={settings?.theme || 'light'} onChange={(t) => setTheme(t)} options={[{ value: 'light', label: '☀️ فاتح' }, { value: 'dark', label: '🌙 داكن' }, { value: 'system', label: '💻 حسب النظام' }]} />
+          </Card>
+
+          <Card title={<span className="flex items-center gap-2"><DatabaseBackup className="h-4 w-4 text-brand-500" /> النسخ الاحتياطي</span>} bodyClass="p-5 space-y-4">
+            <Field label="مجلد النسخ الاحتياطية" hint="تُنشأ نسخة مشفّرة تلقائياً عند كل إغلاق للبرنامج">
+              <div className="flex gap-2">
+                <Input value={s.backup_path} placeholder={info?.backups} onChange={(e) => set('backup_path', e.target.value)} dir="ltr" className="text-right" />
+                <button className="btn btn-outline btn-icon h-10 w-10 shrink-0" onClick={async () => { const d = await tryApi<string | null>('settings:pickFolder'); if (d) set('backup_path', d) }}><FolderOpen className="h-4 w-4" /></button>
+              </div>
+            </Field>
+            <Field label="عدد النسخ المحفوظة">
+              <NumberInput value={s.max_backups} onChange={(v) => set('max_backups', Number(v))} className="w-32" />
+            </Field>
+            <div className="flex flex-wrap gap-2">
+              <button className="btn btn-primary" disabled={!!busy} onClick={backup}>{busy === 'backup' ? <Spinner className="h-4 w-4" /> : <DatabaseBackup className="h-4 w-4" />} نسخة احتياطية الآن</button>
+              <button className="btn btn-outline" onClick={() => setRestoreOpen(true)}><RotateCcw className="h-4 w-4" /> استرجاع نسخة</button>
+            </div>
+          </Card>
+        </div>
+
+        <Card title={<span className="flex items-center gap-2"><Database className="h-4 w-4 text-brand-500" /> استيراد البيانات</span>} bodyClass="p-5 space-y-4">
+          <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+            <div className="font-bold">من النظام القديم (بايثون)</div>
+            <p className="mt-1 text-sm text-slate-500">اختر ملف <code className="text-xs">rental.db</code> أو نسخة احتياطية <code className="text-xs">.enc</code> من النظام السابق. تُنقل المناطق والمتاجر والمستأجرون والمدفوعات والخزينة والموظفون.</p>
+            <button className="btn btn-outline mt-3" disabled={!!busy} onClick={legacy}>{busy === 'legacy' ? <Spinner className="h-4 w-4" /> : <Database className="h-4 w-4" />} اختيار ملف واستيراد</button>
+          </div>
+          <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+            <div className="font-bold">من ملف Excel</div>
+            <p className="mt-1 text-sm text-slate-500">أوراق باسم <b>المناطق</b> (الاسم) و<b>المتاجر</b> (المنطقة، رقم المتجر، الإيجار) و<b>المستأجرين</b> (المنطقة، رقم المتجر، اسم المستأجر، الهاتف، بداية العقد). تُضاف البيانات إلى الموجود.</p>
+            <button className="btn btn-outline mt-3" disabled={!!busy} onClick={excel}>{busy === 'excel' ? <Spinner className="h-4 w-4" /> : <FileSpreadsheet className="h-4 w-4" />} اختيار ملف Excel</button>
+          </div>
+        </Card>
+
+        <Card title={<span className="flex items-center gap-2"><Info className="h-4 w-4 text-brand-500" /> معلومات</span>} bodyClass="p-5">
+          {info && (
+            <div className="space-y-3 text-sm">
+              <div className="flex flex-wrap gap-2">
+                {info.stats.map((st) => <span key={st.name} className="badge bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"><b className="num">{st.n}</b> {statName[st.name]}</span>)}
+              </div>
+              <Row k="الإصدار" v={info.version} />
+              <Row k="قاعدة البيانات" v={info.db} mono />
+              <Row k="مجلد النسخ" v={info.backups} mono />
+            </div>
+          )}
+        </Card>
+      </div>
+      <RestoreDialog open={restoreOpen} onClose={() => setRestoreOpen(false)} onRestored={logout} />
+    </div>
+  )
+}
+
+function Row({ k, v, mono }: { k: string; v: string; mono?: boolean }) {
+  return (
+    <div className="flex gap-3">
+      <span className="w-28 shrink-0 text-slate-500">{k}</span>
+      <span className={clsx('break-all', mono && 'font-mono text-xs')} dir={mono ? 'ltr' : undefined}>{v}</span>
+    </div>
+  )
+}
+
+function RestoreDialog({ open, onClose, onRestored }: { open: boolean; onClose: () => void; onRestored: () => Promise<void> }) {
+  const { data } = useApi<BackupFile[]>('backup:list', [], open)
+  const [busy, setBusy] = useState(false)
+  const restore = async (path: string, name: string) => {
+    if (!(await confirm({ title: 'استرجاع نسخة احتياطية', danger: true, confirmText: 'استرجاع', message: `سيتم استبدال البيانات الحالية بالنسخة "${name}". تُحفظ نسخة من البيانات الحالية أولاً. هل تريد المتابعة؟` }))) return
+    setBusy(true)
+    const ok = await tryApi('backup:restore', path)
+    setBusy(false)
+    if (ok !== undefined) {
+      toast.success('تم استرجاع النسخة بنجاح. سجّل الدخول من جديد.')
+      onClose()
+      await onRestored()
+    }
+  }
+  const pickOther = async () => {
+    const f = await tryApi<string | null>('backup:pickFile')
+    if (f) restore(f, f.split(/[\\/]/).pop() || f)
+  }
+  return (
+    <Modal open={open} onClose={onClose} size="lg" icon={<RotateCcw className="h-5 w-5" />} title="استرجاع نسخة احتياطية" footer={<button className="btn btn-outline" onClick={pickOther}><FolderOpen className="h-4 w-4" /> اختيار ملف آخر...</button>}>
+      {busy ? <div className="flex justify-center p-10"><Spinner className="h-7 w-7" /></div> : !data?.length ? (
+        <div className="p-8 text-center text-slate-500">لا توجد نسخ احتياطية في المجلد المحدد</div>
+      ) : (
+        <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+          {data.map((b) => (
+            <div key={b.path} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/40">
+              <div>
+                <div className="font-mono text-sm" dir="ltr">{b.name}</div>
+                <div className="num text-xs text-slate-500">{new Date(b.mtime).toLocaleString('en-GB')} • {(b.size / 1024).toFixed(0)} KB</div>
+              </div>
+              <button className="btn btn-outline btn-sm" onClick={() => restore(b.path, b.name)}>استرجاع</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </Modal>
+  )
+}
