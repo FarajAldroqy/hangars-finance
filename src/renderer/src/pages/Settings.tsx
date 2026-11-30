@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Settings as SettingsIcon, Save, FolderOpen, DatabaseBackup, RotateCcw, FileSpreadsheet, Database, ImageUp, Palette, Receipt, Info } from 'lucide-react'
+import { Settings as SettingsIcon, Save, FolderOpen, DatabaseBackup, RotateCcw, FileSpreadsheet, Database, ImageUp, Palette, Receipt, Info, RefreshCw, Download } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuth } from '@/lib/auth'
 import { api, tryApi } from '@/lib/api'
 import { useApi } from '@/lib/hooks'
 import { Card, clsx, confirm, Field, Input, Modal, NumberInput, PageHeader, Segmented, Select, Spinner } from '@/components/ui'
-import type { BackupFile, Settings } from '@shared/types'
+import type { BackupFile, Settings, UpdateState } from '@shared/types'
 
 interface Info {
   db: string
@@ -157,6 +157,7 @@ export default function SettingsPage() {
           )}
         </Card>
       </div>
+      <UpdatesCard />
       <RestoreDialog open={restoreOpen} onClose={() => setRestoreOpen(false)} onRestored={logout} />
     </div>
   )
@@ -207,5 +208,45 @@ function RestoreDialog({ open, onClose, onRestored }: { open: boolean; onClose: 
         </div>
       )}
     </Modal>
+  )
+}
+
+function UpdatesCard() {
+  const [st, setSt] = useState<UpdateState | null>(null)
+  useEffect(() => {
+    api<UpdateState>('update:state').then(setSt).catch(() => undefined)
+    return window.api.onUpdate((s) => setSt(s as UpdateState))
+  }, [])
+  if (!st) return null
+  const check = async () => {
+    const r = await tryApi<UpdateState>('update:check')
+    if (r) setSt(r)
+  }
+  const text: Record<UpdateState['status'], string> = {
+    disabled: 'التحديث عن بعد يعمل فقط في النسخة المثبّتة على ويندوز.',
+    idle: 'لم يتم التحقق بعد.',
+    checking: 'جارٍ التحقق من وجود تحديث...',
+    none: 'المنظومة محدّثة — أنت تستخدم أحدث نسخة.',
+    downloading: st.status === 'downloading' ? `جارٍ تنزيل النسخة ${st.version}... ${st.percent}%` : '',
+    ready: st.status === 'ready' ? `النسخة ${st.version} جاهزة للتثبيت.` : '',
+    error: st.status === 'error' ? st.message : ''
+  }
+  return (
+    <div className="mt-5">
+      <Card title={<span className="flex items-center gap-2"><RefreshCw className="h-4 w-4 text-brand-500" /> التحديثات</span>} bodyClass="p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <span className={clsx(st.status === 'error' && 'text-red-600')}>{text[st.status]}</span>
+          <div className="flex gap-2">
+            {st.status === 'ready' ? (
+              <button className="btn btn-primary" onClick={() => void api('update:install')}><Download className="h-4 w-4" /> إعادة التشغيل والتحديث</button>
+            ) : (
+              <button className="btn btn-outline" disabled={st.status === 'disabled' || st.status === 'checking' || st.status === 'downloading'} onClick={check}>
+                <RefreshCw className={clsx('h-4 w-4', st.status === 'checking' && 'animate-spin')} /> التحقق من التحديثات
+              </button>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
   )
 }

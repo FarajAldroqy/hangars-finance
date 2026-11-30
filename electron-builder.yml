@@ -22,3 +22,9 @@ nsis:
 mac:
   target: dmg
   icon: resources/icon.png
+# التحديث عن بعد: يبحث البرنامج المثبّت عن الإصدارات الجديدة في GitHub
+publish:
+  provider: github
+  owner: FarajAldroqy
+  repo: hangars-finance
+  releaseType: release

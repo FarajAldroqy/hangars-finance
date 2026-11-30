@@ -180,3 +180,13 @@ export interface BackupFile {
   size: number
   mtime: string
 }
+
+// حالة التحديث عن بعد
+export type UpdateState =
+  | { status: 'disabled' }
+  | { status: 'idle' }
+  | { status: 'checking' }
+  | { status: 'none' }
+  | { status: 'downloading'; version: string; percent: number }
+  | { status: 'ready'; version: string }
+  | { status: 'error'; message: string }

@@ -24,6 +24,7 @@ import { api } from '@/lib/api'
 import { ChangePasswordDialog } from './ChangePassword'
 import { toast } from 'sonner'
 import { BRAND } from '@shared/brand'
+import type { UpdateState } from '@shared/types'
 
 const NAV: { to: string; label: string; icon: typeof LayoutDashboard; section: Section; group?: string }[] = [
   { to: '/', label: 'الرئيسية', icon: LayoutDashboard, section: 'dashboard' },
@@ -48,6 +49,21 @@ export function Layout() {
     api<boolean>('auth:defaultPassword').then((d) => {
       if (d) toast.warning('أنت تستخدم كلمة المرور الافتراضية للمدير. يُنصح بتغييرها.', { duration: 8000, action: { label: 'تغيير', onClick: () => setPwOpen(true) } })
     }).catch(() => undefined)
+  }, [])
+
+  // عند جاهزية تحديث جديد: رسالة بزر لإعادة التشغيل والتثبيت
+  useEffect(() => {
+    const onState = (s: UpdateState) => {
+      if (s.status === 'ready')
+        toast.success(`نسخة جديدة جاهزة (${s.version})`, {
+          id: 'update-ready',
+          description: 'أعد تشغيل المنظومة لتثبيت التحديث. ستُؤخذ نسخة احتياطية تلقائياً قبل الإغلاق.',
+          duration: Infinity,
+          action: { label: 'إعادة التشغيل والتحديث', onClick: () => void api('update:install') }
+        })
+    }
+    api<UpdateState>('update:state').then(onState).catch(() => undefined)
+    return window.api.onUpdate((s) => onState(s as UpdateState))
   }, [])
 
   const items = NAV.filter((n) => can(n.section))

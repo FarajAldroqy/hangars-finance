@@ -34,7 +34,7 @@ function page(title: string, body: string, opts: { size?: string; extraCss?: str
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(title)}</title>
 <style>
 ${fontCache}
-*{box-sizing:border-box}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 body{margin:0;font-family:'Cairo',Tahoma,Arial,sans-serif;color:#1f2937;background:#eef1f5}
 .sheet{background:#fff;max-width:1000px;margin:72px auto 24px;padding:28px 32px;border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.08)}
 h1{font-size:22px;margin:0 0 4px;color:#1d4ed8;text-align:center}
@@ -57,12 +57,22 @@ ${body}
 </body></html>`
 }
 
-/** فتح نافذة معاينة للطباعة */
-export async function openPrintWindow(html: string, title: string, autoPrint = false): Promise<void> {
+export interface PrintOptions {
+  pageSize: 'A4' | 'A5'
+  landscape: boolean
+}
+
+/** فتح نافذة معاينة للطباعة.
+ *  عند تمرير printOpts تُفتح نافذة الطباعة من التطبيق نفسه بمقاس الورق والاتجاه المحدّدين مسبقاً،
+ *  لأن نافذة الطباعة في النظام تتجاهل مقاس @page وتعود لمقاس الورق الافتراضي (A4 طولي). */
+export async function openPrintWindow(html: string, title: string, autoPrint = false, printOpts?: PrintOptions): Promise<void> {
   const dir = path.join(app.getPath('temp'), 'rental-print')
   fs.mkdirSync(dir, { recursive: true })
   const file = path.join(dir, `print_${Date.now()}.html`)
-  fs.writeFileSync(file, autoPrint ? html.replace('</body>', '<script>setTimeout(()=>window.print(),400)</script></body>') : html, 'utf-8')
+  let out = html
+  if (printOpts) out = out.replace('onclick="window.print()"', `onclick="location.hash='p'+Date.now()"`)
+  else if (autoPrint) out = out.replace('</body>', '<script>setTimeout(()=>window.print(),400)</script></body>')
+  fs.writeFileSync(file, out, 'utf-8')
   const win = new BrowserWindow({
     width: 1050,
     height: 820,
@@ -70,8 +80,14 @@ export async function openPrintWindow(html: string, title: string, autoPrint = f
     autoHideMenuBar: true,
     webPreferences: { sandbox: true, contextIsolation: true }
   })
+  const doPrint = (): void => {
+    if (win.isDestroyed()) return
+    win.webContents.print({ silent: false, printBackground: true, pageSize: printOpts!.pageSize, landscape: printOpts!.landscape })
+  }
+  if (printOpts) win.webContents.on('did-navigate-in-page', (_e, url) => { if (/#p\d+$/.test(url)) doPrint() })
   await win.loadFile(file)
   win.on('closed', () => fs.promises.unlink(file).catch(() => undefined))
+  if (printOpts && autoPrint) setTimeout(doPrint, 400)
 }
 
 // ---------------------------------------------------------------- Receipt
@@ -134,24 +150,27 @@ export function receiptHtml(r: ReceiptData): string {
   </div>`
 
   return page(`إيصال ${r.receipt_number}`, `<div class="sheet receipts">${one}</div>`, {
-    size: 'A5',
+    size: 'A5 landscape',
     extraCss: `
-    .receipts{max-width:560px;padding:20px}
-    .receipt{border:1.5px solid #d1d5db;border-radius:14px;padding:16px 20px;page-break-inside:avoid}
-    .rh{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
-    .tag{background:#b91c1c;color:#fff;font-weight:800;padding:6px 14px;border-radius:8px;font-size:14px;min-width:84px;text-align:center}
-    .office{flex:1;text-align:center;font-size:18px;font-weight:800;color:#1d4ed8}
-    .rn{font-size:13px;color:#374151;font-weight:600;margin-top:2px}
-    .logo{width:68px;height:68px;object-fit:contain}
-    .meta{display:flex;justify-content:space-between;font-size:13px;margin:4px 0}
+    @page{margin:6mm}
+    .receipts{max-width:820px;padding:20px}
+    .receipt{border:1.5px solid #d1d5db;border-radius:14px;padding:18px 26px;page-break-inside:avoid;display:flex;flex-direction:column;justify-content:space-between;gap:8px}
+    .rh{display:flex;align-items:center;justify-content:space-between;gap:12px}
+    .tag{background:#b91c1c;color:#fff;font-weight:800;padding:8px 18px;border-radius:8px;font-size:18px;min-width:110px;text-align:center}
+    .office{flex:1;text-align:center;font-size:26px;font-weight:800;color:#1d4ed8}
+    .rn{font-size:16px;color:#374151;font-weight:600;margin-top:2px}
+    .logo{width:92px;height:92px;object-fit:contain}
+    .meta{display:flex;justify-content:space-between;font-size:16px}
     .meta span{color:#6b7280}
-    .line{font-size:13px;margin:6px 0 10px}
-    .amt{font-weight:800;color:#1d4ed8;font-size:15px}
-    .words{text-align:center;margin-top:12px;font-size:14px}
-    .notes{margin-top:8px;font-size:12px;color:#b91c1c}
-    .sign{display:flex;justify-content:flex-end;margin-top:22px;font-size:13px}
-    .sl{display:inline-block;border-bottom:1.5px solid #111;width:110px;margin-inline-start:8px}
-    @media print{.receipts{padding:0}}`
+    .line{font-size:16px}
+    .receipt table{font-size:16px}
+    .receipt th,.receipt td{padding:10px 8px}
+    .amt{font-weight:800;color:#1d4ed8;font-size:20px}
+    .words{text-align:center;font-size:18px}
+    .notes{font-size:14px;color:#b91c1c}
+    .sign{display:flex;justify-content:flex-end;margin-top:14px;font-size:17px}
+    .sl{display:inline-block;border-bottom:1.5px solid #111;width:160px;margin-inline-start:8px}
+    @media print{.receipts{padding:0;max-width:none;width:100%}.receipt{height:135mm}}`
   })
 }
 

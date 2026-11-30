@@ -5,6 +5,7 @@ import { openDatabase, closeDatabase } from './db'
 import { registerIpc } from './ipc'
 import { userDir } from './settings'
 import { createBackup } from './backup'
+import { initUpdater } from './updater'
 import { BRAND } from '@shared/brand'
 
 // مجلد بيانات باسم لاتيني ثابت بدل اسم المنتج العربي
@@ -74,6 +75,7 @@ app.whenReady().then(async () => {
   }
   registerIpc(() => mainWindow)
   createWindow()
+  initUpdater(() => mainWindow)
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

@@ -16,10 +16,11 @@
     "dist:mac": "electron-vite build && electron-builder --mac"
   },
   "dependencies": {
+    "@fontsource/cairo": "^5.1.0",
     "bcryptjs": "^2.4.3",
+    "electron-updater": "^6.3.9",
     "sql.js": "^1.12.0",
-    "xlsx": "^0.18.5",
-    "@fontsource/cairo": "^5.1.0"
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",

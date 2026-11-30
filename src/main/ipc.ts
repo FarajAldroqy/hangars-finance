@@ -11,6 +11,7 @@ import { AppError, getUser, requirePerm } from './services/session'
 import { createBackup, listBackups, readBackupFile } from './backup'
 import { loadSettings, saveSettings, backupDir, userDir, logoDataUrl } from './settings'
 import { openDatabase, closeDatabase, getDbPath } from './db'
+import { checkForUpdates, getUpdateState, installUpdate } from './updater'
 import { openPrintWindow, receiptHtml, tableHtml, type TableReport } from './print'
 import { AR_MONTHS, money } from '@shared/format'
 import type { Settings } from '@shared/types'
@@ -102,10 +103,15 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   })
   handle('audit:list', people.auditLog)
 
+  // ---- updates
+  handle('update:state', getUpdateState)
+  handle('update:check', checkForUpdates)
+  handle('update:install', installUpdate)
+
   // ---- printing
   handle('print:receipt', async (rn: string) => {
     const d = payments.receiptDetails(rn)
-    await openPrintWindow(receiptHtml(d), `إيصال ${rn}`, true)
+    await openPrintWindow(receiptHtml(d), `إيصال ${rn}`, true, { pageSize: 'A5', landscape: true })
   })
   handle('print:table', async (r: TableReport) => {
     requirePerm('dashboard')

@@ -1,5 +1,9 @@
 name: Build Windows installer
 
+# - الدفع إلى main: يبني نسخة برقم جديد (1.0.<رقم التشغيل>) وينشرها كإصدار،
+#   فيكتشفها البرنامج المثبّت ويحدّث نفسه تلقائياً.
+# - الدفع إلى أي فرع آخر: بناء للتجربة فقط بدون نشر (حتى لا تصل نسخ غير نهائية للأجهزة).
+
 on:
   push:
   workflow_dispatch:
@@ -24,17 +28,19 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Build installer (.exe)
-        run: npx electron-vite build && npx electron-builder --win --publish never
+      - name: Set version number
+        if: github.ref == 'refs/heads/main'
+        run: npm version "1.0.${{ github.run_number }}" --no-git-tag-version
 
-      # النشر كإصدار (Release) بدلاً من Artifact: لا يُحسب من حصة تخزين Actions
-      - name: Publish installer as a GitHub Release
+      - name: Build installer (.exe)
+        run: npx electron-vite build
+
+      - name: Package and publish update (main only)
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          $exe = (Get-ChildItem dist\*.exe).FullName
-          gh release create "build-${{ github.run_number }}" $exe `
-            --target "${{ github.sha }}" `
-            --prerelease `
-            --title "نسخة ويندوز رقم ${{ github.run_number }} (${{ github.ref_name }})" `
-            --notes "مثبّت ويندوز مبني تلقائياً من الالتزام ${{ github.sha }}"
+        run: npx electron-builder --win --publish always
+
+      - name: Package only (other branches)
+        if: github.ref != 'refs/heads/main'
+        run: npx electron-builder --win --publish never
