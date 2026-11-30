@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-windows:
     runs-on: windows-latest
@@ -24,9 +27,14 @@ jobs:
       - name: Build installer (.exe)
         run: npx electron-vite build && npx electron-builder --win --publish never
 
-      - name: Upload installer
-        uses: actions/upload-artifact@v4
-        with:
-          name: HangarsFinance-Windows
-          path: dist/*.exe
-          if-no-files-found: error
+      # النشر كإصدار (Release) بدلاً من Artifact: لا يُحسب من حصة تخزين Actions
+      - name: Publish installer as a GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $exe = (Get-ChildItem dist\*.exe).FullName
+          gh release create "build-${{ github.run_number }}" $exe `
+            --target "${{ github.sha }}" `
+            --prerelease `
+            --title "نسخة ويندوز رقم ${{ github.run_number }} (${{ github.ref_name }})" `
+            --notes "مثبّت ويندوز مبني تلقائياً من الالتزام ${{ github.sha }}"
