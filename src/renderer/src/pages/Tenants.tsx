@@ -24,7 +24,7 @@ export default function Tenants() {
   }, [data, q])
 
   const remove = async (t: Tenant) => {
-    if (!(await confirm({ title: 'حذف مستأجر', danger: true, confirmText: 'حذف', message: `سيُحذف "${t.full_name}" مع جميع مدفوعاته وإيراداتها في الخزينة، ويصبح المتجر ${t.store_code || ''} شاغراً.` }))) return
+    if (!(await confirm({ title: 'حذف مستأجر', danger: true, confirmText: 'حذف', message: `سيُحذف "${t.full_name}" مع جميع مدفوعاته وإيراداتها في الخزينة، وتصبح المظلة ${t.store_code || ''} شاغرة.` }))) return
     if ((await tryApi('tenants:delete', t.id)) !== undefined) {
       toast.success('تم حذف المستأجر')
       reload()
@@ -34,8 +34,8 @@ export default function Tenants() {
   const print = () =>
     printTable({
       title: 'قائمة المستأجرين',
-      subtitle: region ? regions?.find((r) => r.id === region)?.name : 'جميع المناطق',
-      headers: ['الاسم', 'الهاتف', 'البريد', 'الصفة', 'المنطقة', 'رقم المتجر', 'بداية العقد'],
+      subtitle: region ? regions?.find((r) => r.id === region)?.name : 'جميع القواطع',
+      headers: ['الاسم', 'الهاتف', 'البريد', 'الصفة', 'القاطع', 'رقم المظلة', 'بداية العقد'],
       rows: list.map((t) => [t.full_name, t.phone || '', t.email || '', t.type || '', t.region_name || '', t.store_code || '', t.created_at.slice(0, 10)])
     })
 
@@ -60,9 +60,9 @@ export default function Tenants() {
       />
       <div className="card">
         <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-4 dark:border-slate-800">
-          <SearchBox value={q} onChange={setQ} placeholder="ابحث بالاسم أو الهاتف أو رقم المتجر..." />
+          <SearchBox value={q} onChange={setQ} placeholder="ابحث بالاسم أو الهاتف أو رقم المظلة..." />
           <Select className="w-52" value={region ?? ''} onChange={(e) => setRegion(Number(e.target.value) || null)}>
-            <option value="">جميع المناطق</option>
+            <option value="">جميع القواطع</option>
             {regions?.map((r) => (
               <option key={r.id} value={r.id}>{r.name}</option>
             ))}
@@ -71,7 +71,7 @@ export default function Tenants() {
         {loading && !data ? (
           <Loading />
         ) : !list.length ? (
-          <Empty icon={<Users className="h-7 w-7" />} title={data?.length ? 'لا توجد نتائج' : 'لا يوجد مستأجرون بعد'} hint={!data?.length && 'يمكنك تعيين مستأجر لأي متجر شاغر'} />
+          <Empty icon={<Users className="h-7 w-7" />} title={data?.length ? 'لا توجد نتائج' : 'لا يوجد مستأجرون بعد'} hint={!data?.length && 'يمكنك تعيين مستأجر لأي مظلة شاغرة'} />
         ) : (
           <div className="table-wrap max-h-[calc(100vh-260px)]">
             <table className="tbl">
@@ -80,8 +80,8 @@ export default function Tenants() {
                   <th>المستأجر</th>
                   <th>الهاتف</th>
                   <th>الصفة</th>
-                  <th>المنطقة</th>
-                  <th>المتجر</th>
+                  <th>القاطع</th>
+                  <th>المظلة</th>
                   <th>بداية العقد</th>
                   <th className="w-24"></th>
                 </tr>

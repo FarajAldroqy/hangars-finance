@@ -67,7 +67,7 @@ export default function SettingsPage() {
     const r = await tryApi<{ regions: number; stores: number; tenants: number; payments: number; employees: number }>('import:legacy', file)
     setBusy(null)
     if (r) {
-      toast.success(`تم الاستيراد: ${r.regions} منطقة، ${r.stores} متجر، ${r.tenants} مستأجر، ${r.payments} دفعة`, { duration: 8000 })
+      toast.success(`تم الاستيراد: ${r.regions} قاطع، ${r.stores} مظلة، ${r.tenants} مستأجر، ${r.payments} دفعة`, { duration: 8000 })
       await logout()
     }
   }
@@ -77,12 +77,12 @@ export default function SettingsPage() {
     const r = await tryApi<{ regions: number; stores: number; tenants: number; skipped: number } | null>('import:excel')
     setBusy(null)
     if (r) {
-      toast.success(`تمت إضافة ${r.regions} منطقة، ${r.stores} متجر، ${r.tenants} مستأجر${r.skipped ? ` — تم تجاهل ${r.skipped} صف مكرر أو ناقص` : ''}`, { duration: 8000 })
+      toast.success(`تمت إضافة ${r.regions} قاطع، ${r.stores} مظلة، ${r.tenants} مستأجر${r.skipped ? ` — تم تجاهل ${r.skipped} صف مكرر أو ناقص` : ''}`, { duration: 8000 })
       reloadInfo()
     }
   }
 
-  const statName: Record<string, string> = { regions: 'منطقة', stores: 'متجر', tenants: 'مستأجر', payments: 'دفعة' }
+  const statName: Record<string, string> = { regions: 'قاطع', stores: 'مظلة', tenants: 'مستأجر', payments: 'دفعة' }
 
   return (
     <div className="fade-in">
@@ -99,13 +99,6 @@ export default function SettingsPage() {
             <Field label="العملة"><Input value={s.currency} onChange={(e) => set('currency', e.target.value)} /></Field>
             <Field label="نسبة غرامة التأخير (%)"><NumberInput value={s.penalty_rate} onChange={(v) => set('penalty_rate', Number(v))} /></Field>
             <Field label="يوم الاستحقاق في الشهر" hint="يُعتبر الشهر متأخراً بعد هذا اليوم"><NumberInput value={s.due_day} onChange={(v) => set('due_day', Number(v))} /></Field>
-            <Field label="عدد نسخ الإيصال عند الطباعة">
-              <Select value={s.receipt_copies} onChange={(e) => set('receipt_copies', Number(e.target.value))}>
-                <option value={1}>نسخة واحدة</option>
-                <option value={2}>نسختان</option>
-                <option value={3}>ثلاث نسخ</option>
-              </Select>
-            </Field>
             <div>
               <span className="label">شعار الإيصال</span>
               <div className="flex items-center gap-3">
@@ -141,12 +134,12 @@ export default function SettingsPage() {
         <Card title={<span className="flex items-center gap-2"><Database className="h-4 w-4 text-brand-500" /> استيراد البيانات</span>} bodyClass="p-5 space-y-4">
           <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
             <div className="font-bold">من النظام القديم (بايثون)</div>
-            <p className="mt-1 text-sm text-slate-500">اختر ملف <code className="text-xs">rental.db</code> أو نسخة احتياطية <code className="text-xs">.enc</code> من النظام السابق. تُنقل المناطق والمتاجر والمستأجرون والمدفوعات والخزينة والموظفون.</p>
+            <p className="mt-1 text-sm text-slate-500">اختر ملف <code className="text-xs">rental.db</code> أو نسخة احتياطية <code className="text-xs">.enc</code> من النظام السابق. تُنقل القواطع والمظلات والمستأجرون والمدفوعات والخزينة والموظفون.</p>
             <button className="btn btn-outline mt-3" disabled={!!busy} onClick={legacy}>{busy === 'legacy' ? <Spinner className="h-4 w-4" /> : <Database className="h-4 w-4" />} اختيار ملف واستيراد</button>
           </div>
           <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
             <div className="font-bold">من ملف Excel</div>
-            <p className="mt-1 text-sm text-slate-500">أوراق باسم <b>المناطق</b> (الاسم) و<b>المتاجر</b> (المنطقة، رقم المتجر، الإيجار) و<b>المستأجرين</b> (المنطقة، رقم المتجر، اسم المستأجر، الهاتف، بداية العقد). تُضاف البيانات إلى الموجود.</p>
+            <p className="mt-1 text-sm text-slate-500">أوراق باسم <b>القواطع</b> (الاسم) و<b>المظلات</b> (القاطع، رقم المظلة، الإيجار) و<b>المستأجرين</b> (القاطع، رقم المظلة، اسم المستأجر، الهاتف، بداية العقد). تُضاف البيانات إلى الموجود.</p>
             <button className="btn btn-outline mt-3" disabled={!!busy} onClick={excel}>{busy === 'excel' ? <Spinner className="h-4 w-4" /> : <FileSpreadsheet className="h-4 w-4" />} اختيار ملف Excel</button>
           </div>
         </Card>

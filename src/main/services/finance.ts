@@ -27,18 +27,48 @@ function dateWhere(col: string, f: DateFilter): { sql: string; params: string[] 
   return { sql: `WHERE ${col} LIKE ?`, params: [prefix + '%'] }
 }
 
-export function treasury(f: DateFilter) {
+export interface TreasuryFilter extends DateFilter {
+  /** فترة مخصصة YYYY-MM-DD (تتقدّم على السنة/الشهر/اليوم) */
+  from?: string | null
+  to?: string | null
+  region_id?: number | null
+}
+
+export function treasury(f: TreasuryFilter) {
   requirePerm('treasury')
-  const w = dateWhere('created_at', f)
+  const where: string[] = []
+  const params: (string | number)[] = []
+  if (f.from || f.to) {
+    if (f.from) { where.push('substr(x.created_at, 1, 10) >= ?'); params.push(f.from) }
+    if (f.to) { where.push('substr(x.created_at, 1, 10) <= ?'); params.push(f.to) }
+  } else {
+    const w = dateWhere('x.created_at', f)
+    if (w.sql) { where.push(w.sql.replace(/^WHERE /, '')); params.push(...w.params) }
+  }
+  // القاطع: من المظلة المرتبطة بالدفعة أو من قيد الجباية. القيود اليدوية والرواتب لا تتبع قاطعاً
+  const region = f.region_id ? Number(f.region_id) : null
+  const sql = (extra: string) => {
+    const all = [...where, ...(region ? [extra] : [])]
+    return all.length ? 'WHERE ' + all.join(' AND ') : ''
+  }
+  const p = region ? [...params, region] : params
   const incomes = all<MoneyEntry & { manual: number }>(
-    `SELECT id, amount, reason, created_at, (payment_id IS NULL AND daily_id IS NULL) AS manual
-     FROM incomes ${w.sql} ORDER BY created_at DESC, id DESC`,
-    w.params
+    `SELECT x.id, x.amount, x.reason, x.created_at, (x.payment_id IS NULL AND x.daily_id IS NULL) AS manual
+     FROM incomes x
+     LEFT JOIN payments pay ON pay.id = x.payment_id
+     LEFT JOIN stores st ON st.id = pay.store_id
+     LEFT JOIN daily_transactions d ON d.id = x.daily_id
+     ${sql('COALESCE(st.region_id, d.region_id) = ?')}
+     ORDER BY x.created_at DESC, x.id DESC`,
+    p
   )
   const expenses = all<MoneyEntry & { manual: number }>(
-    `SELECT id, amount, reason, created_at, (salary_id IS NULL AND daily_id IS NULL) AS manual
-     FROM expenses ${w.sql} ORDER BY created_at DESC, id DESC`,
-    w.params
+    `SELECT x.id, x.amount, x.reason, x.created_at, (x.salary_id IS NULL AND x.daily_id IS NULL) AS manual
+     FROM expenses x
+     LEFT JOIN daily_transactions d ON d.id = x.daily_id
+     ${sql('d.region_id = ?')}
+     ORDER BY x.created_at DESC, x.id DESC`,
+    p
   )
   return {
     balance: balance(),

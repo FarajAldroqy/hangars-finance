@@ -83,7 +83,7 @@ export default function Stores() {
   }
 
   const removeTenant = async (s: StoreRow) => {
-    if (!(await confirm({ title: 'إنهاء عقد المستأجر', danger: true, confirmText: 'حذف المستأجر', message: `سيُحذف المستأجر "${s.tenant_name}" من المتجر ${s.code} مع جميع مدفوعاته وإيراداتها في الخزينة، ويصبح المتجر شاغراً.` }))) return
+    if (!(await confirm({ title: 'إنهاء عقد المستأجر', danger: true, confirmText: 'حذف المستأجر', message: `سيُحذف المستأجر "${s.tenant_name}" من المظلة ${s.code} مع جميع مدفوعاته وإيراداتها في الخزينة، وتصبح المظلة شاغرة.` }))) return
     if ((await tryApi('tenants:delete', s.tenant_id)) !== undefined) {
       toast.success('تم حذف المستأجر')
       reload()
@@ -93,30 +93,30 @@ export default function Stores() {
   const removeStore = async (s: StoreRow) => {
     const hasData = !!s.tenant_id
     const ok = await confirm({
-      title: `حذف المتجر ${s.code}`,
+      title: `حذف المظلة ${s.code}`,
       danger: true,
       confirmText: 'حذف نهائي',
       message: hasData ? (
-        <>سيتم أولاً فتح <b>تقرير أرشيفي</b> بمدفوعات وديون المتجر للطباعة، ثم يُحذف المتجر مع المستأجر "{s.tenant_name}" وجميع المدفوعات نهائياً.</>
+        <>سيتم أولاً فتح <b>تقرير أرشيفي</b> بمدفوعات وديون المظلة للطباعة، ثم تُحذف المظلة مع المستأجر "{s.tenant_name}" وجميع المدفوعات نهائياً.</>
       ) : (
-        'هل تريد حذف هذا المتجر الشاغر؟'
+        'هل تريد حذف هذه المظلة الشاغرة؟'
       )
     })
     if (!ok) return
     if (hasData) await tryApi('print:storeArchive', s.id)
     if ((await tryApi('stores:delete', s.id)) !== undefined) {
-      toast.success('تم حذف المتجر')
+      toast.success('تم حذف المظلة')
       reload()
     }
   }
 
   const printList = () => {
     printTable({
-      title: `متاجر منطقة ${region?.name}`,
+      title: `مظلات قاطع ${region?.name}`,
       subtitle: `الحالة عن شهر ${AR_MONTHS[month]} ${year}`,
-      headers: ['رقم المتجر', 'المستأجر', 'الهاتف', 'الإيجار', 'بداية العقد', 'الحالة', 'شهور غير مدفوعة'],
-      rows: list.map((s) => [s.code, s.tenant_name || 'شاغر', s.tenant_phone || '', money(s.rent_amount), s.contract_start?.slice(0, 10) || '', STATUS_META[s.status].label, s.debt_months || '']),
-      footer: ['', `${list.length} متجر`, '', money(list.reduce((a, s) => a + s.rent_amount, 0)), '', '', '']
+      headers: ['رقم المظلة', 'المستأجر', 'الهاتف', 'الإيجار', 'بداية العقد', 'الحالة', 'شهور غير مدفوعة'],
+      rows: list.map((s) => [s.code, s.tenant_name || 'شاغرة', s.tenant_phone || '', money(s.rent_amount), s.contract_start?.slice(0, 10) || '', STATUS_META[s.status].label, s.debt_months || '']),
+      footer: ['', `${list.length} مظلة`, '', money(list.reduce((a, s) => a + s.rent_amount, 0)), '', '', '']
     })
   }
 
@@ -127,7 +127,7 @@ export default function Stores() {
     printTable({
       title: `الجرد السنوي ${yearlyYear} — ${region?.name}`,
       landscape: true,
-      headers: ['المستأجر', 'رقم المتجر', 'الإيجار', ...AR_MONTHS.slice(1)],
+      headers: ['المستأجر', 'رقم المظلة', 'الإيجار', ...AR_MONTHS.slice(1)],
       rows: grid.map((g) => [g.tenant_name || '—', g.code, money(g.rent_amount), ...g.months.map((m) => label[m])]),
       rowClasses: grid.map((g) => ['', '', '', ...g.months])
     })
@@ -136,8 +136,8 @@ export default function Stores() {
 
   const FILTERS: { value: Filter; label: string }[] = [
     { value: 'all', label: `الكل ${counts.all}` },
-    { value: 'rented', label: `مؤجّر ${counts.rented}` },
-    { value: 'vacant', label: `شاغر ${counts.vacant}` },
+    { value: 'rented', label: `مؤجّرة ${counts.rented}` },
+    { value: 'vacant', label: `شاغرة ${counts.vacant}` },
     { value: 'paid', label: `مدفوع ${counts.paid}` },
     { value: 'unpaid', label: `لم يُدفع ${counts.unpaid}` },
     { value: 'late', label: `متأخر ${counts.late}` }
@@ -147,13 +147,13 @@ export default function Stores() {
     <div className="fade-in" onClick={() => setMenu(null)}>
       <PageHeader
         back={
-          <button className="btn btn-outline btn-icon" onClick={() => nav('/regions')} title="رجوع للمناطق">
+          <button className="btn btn-outline btn-icon" onClick={() => nav('/regions')} title="رجوع للقواطع">
             <ArrowRight className="h-4 w-4" />
           </button>
         }
         icon={<Store className="h-5 w-5" />}
-        title={region ? `متاجر ${region.name}` : '...'}
-        subtitle={`${counts.all} متجر • ${counts.rented} مؤجّر • ${counts.vacant} شاغر`}
+        title={region ? `مظلات ${region.name}` : '...'}
+        subtitle={`${counts.all} مظلة • ${counts.rented} مؤجّرة • ${counts.vacant} شاغرة`}
         actions={
           <>
             <button className="btn btn-outline" onClick={printList}>
@@ -164,7 +164,7 @@ export default function Stores() {
             </button>
             {can('stores', 'add') && (
               <button className="btn btn-primary" onClick={() => setStoreDlg({ open: true, store: null })}>
-                <Plus className="h-4 w-4" /> إضافة متجر
+                <Plus className="h-4 w-4" /> إضافة مظلة
               </button>
             )}
           </>
@@ -173,7 +173,7 @@ export default function Stores() {
 
       <div className="card">
         <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-4 dark:border-slate-800">
-          <SearchBox value={q} onChange={setQ} placeholder="ابحث برقم المتجر أو اسم المستأجر أو الهاتف..." />
+          <SearchBox value={q} onChange={setQ} placeholder="ابحث برقم المظلة أو اسم المستأجر أو الهاتف..." />
           <Segmented value={filter} onChange={setFilter} options={FILTERS} />
           <div className="ms-auto flex items-center gap-2">
             <span className="text-xs font-semibold text-slate-500">الحالة عن:</span>
@@ -192,15 +192,15 @@ export default function Stores() {
         ) : !list.length ? (
           <Empty
             icon={<Store className="h-7 w-7" />}
-            title={data?.length ? 'لا توجد نتائج مطابقة' : 'لا توجد متاجر في هذه المنطقة'}
-            action={!data?.length && can('stores', 'add') && <button className="btn btn-primary" onClick={() => setStoreDlg({ open: true, store: null })}><Plus className="h-4 w-4" /> إضافة متجر</button>}
+            title={data?.length ? 'لا توجد نتائج مطابقة' : 'لا توجد مظلات في هذا القاطع'}
+            action={!data?.length && can('stores', 'add') && <button className="btn btn-primary" onClick={() => setStoreDlg({ open: true, store: null })}><Plus className="h-4 w-4" /> إضافة مظلة</button>}
           />
         ) : (
           <div className="table-wrap max-h-[calc(100vh-290px)]">
             <table className="tbl">
               <thead>
                 <tr>
-                  <th>رقم المتجر</th>
+                  <th>رقم المظلة</th>
                   <th>المستأجر</th>
                   <th>الإيجار</th>
                   <th>بداية العقد</th>
@@ -261,7 +261,7 @@ export default function Stores() {
                             {menu === s.id && (
                               <div className="pop-in absolute end-0 top-9 z-20 w-48 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl dark:border-slate-700 dark:bg-slate-900">
                                 {can('stores', 'edit') && (
-                                  <MenuItem icon={<Pencil />} onClick={() => { setMenu(null); setStoreDlg({ open: true, store: s }) }}>تعديل المتجر</MenuItem>
+                                  <MenuItem icon={<Pencil />} onClick={() => { setMenu(null); setStoreDlg({ open: true, store: s }) }}>تعديل المظلة</MenuItem>
                                 )}
                                 {s.tenant_id && can('tenants', 'edit') && (
                                   <MenuItem icon={<UserCog />} onClick={() => { setMenu(null); openTenantEdit(s) }}>تعديل المستأجر</MenuItem>
@@ -270,7 +270,7 @@ export default function Stores() {
                                   <MenuItem danger icon={<Trash2 />} onClick={() => { setMenu(null); removeTenant(s) }}>حذف المستأجر</MenuItem>
                                 )}
                                 {can('stores', 'delete') && (
-                                  <MenuItem danger icon={<Trash2 />} onClick={() => { setMenu(null); removeStore(s) }}>حذف المتجر</MenuItem>
+                                  <MenuItem danger icon={<Trash2 />} onClick={() => { setMenu(null); removeStore(s) }}>حذف المظلة</MenuItem>
                                 )}
                               </div>
                             )}
@@ -297,7 +297,7 @@ export default function Stores() {
         open={!!tenantDlg}
         onClose={() => setTenantDlg(null)}
         storeId={tenantDlg?.store.id}
-        storeLabel={tenantDlg ? `متجر ${tenantDlg.store.code}` : ''}
+        storeLabel={tenantDlg ? `مظلة ${tenantDlg.store.code}` : ''}
         tenant={tenantDlg?.tenant}
         onSaved={reload}
       />

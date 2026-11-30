@@ -136,7 +136,7 @@ function EmployeeForm({ open, emp, onClose, onSaved }: { open: boolean; emp?: Em
         <Field label="الراتب الشهري"><NumberInput value={f.salary} onChange={(v) => setF({ ...f, salary: v })} /></Field>
         {emp && <div className="col-span-2"><Toggle checked={f.is_active} onChange={(v) => setF({ ...f, is_active: v })} label="الحساب نشط (يمكنه تسجيل الدخول)" /></div>}
         <div className="col-span-2 rounded-xl bg-slate-50 p-3 text-xs leading-6 text-slate-500 dark:bg-slate-800/50">
-          <b>المدير:</b> كل الصلاحيات • <b>المشرف:</b> إدارة المناطق والمتاجر والمستأجرين والسداد والخزينة • <b>الموظف:</b> عرض وتسجيل السداد والجباية • <b>المدقق:</b> عرض فقط لكل الأقسام
+          <b>المدير:</b> كل الصلاحيات • <b>المشرف:</b> إدارة القواطع والمظلات والمستأجرين والسداد والخزينة • <b>الموظف:</b> عرض وتسجيل السداد والجباية • <b>المدقق:</b> عرض فقط لكل الأقسام
         </div>
       </div>
     </Modal>

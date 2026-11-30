@@ -24,16 +24,16 @@ export function regionOptions(): { id: number; name: string }[] {
 export function createRegion(name: string): number {
   requirePerm('regions', 'add')
   name = name.trim()
-  if (!name) throw new AppError('اسم المنطقة مطلوب')
-  if (get('SELECT 1 FROM regions WHERE name = ?', [name])) throw new AppError('توجد منطقة بنفس الاسم')
+  if (!name) throw new AppError('اسم القاطع مطلوب')
+  if (get('SELECT 1 FROM regions WHERE name = ?', [name])) throw new AppError('يوجد قاطع بنفس الاسم')
   return run('INSERT INTO regions (name) VALUES (?)', [name]).lastId
 }
 
 export function updateRegion(id: number, name: string): void {
   requirePerm('regions', 'edit')
   name = name.trim()
-  if (!name) throw new AppError('اسم المنطقة مطلوب')
-  if (get('SELECT 1 FROM regions WHERE name = ? AND id <> ?', [name, id])) throw new AppError('توجد منطقة بنفس الاسم')
+  if (!name) throw new AppError('اسم القاطع مطلوب')
+  if (get('SELECT 1 FROM regions WHERE name = ? AND id <> ?', [name, id])) throw new AppError('يوجد قاطع بنفس الاسم')
   run('UPDATE regions SET name = ? WHERE id = ?', [name, id])
 }
 
@@ -137,26 +137,26 @@ export function getStore(id: number): StoreRow | undefined {
 export function createStore(regionId: number, code: string, rent: number): number {
   requirePerm('stores', 'add')
   code = toLatinDigits(code).trim()
-  if (!code) throw new AppError('رقم/كود المتجر مطلوب')
+  if (!code) throw new AppError('رقم المظلة مطلوب')
   if (!(rent >= 0)) throw new AppError('قيمة الإيجار غير صحيحة')
   if (get('SELECT 1 FROM stores WHERE code = ? AND region_id = ?', [code, regionId]))
-    throw new AppError(`المتجر رقم ${code} موجود مسبقاً في هذه المنطقة`)
+    throw new AppError(`المظلة رقم ${code} موجودة مسبقاً في هذا القاطع`)
   return run('INSERT INTO stores (code, rent_amount, region_id) VALUES (?,?,?)', [code, rent, regionId]).lastId
 }
 
 export function updateStore(id: number, code: string, rent: number): void {
   requirePerm('stores', 'edit')
   code = toLatinDigits(code).trim()
-  if (!code) throw new AppError('رقم/كود المتجر مطلوب')
+  if (!code) throw new AppError('رقم المظلة مطلوب')
   if (!(rent >= 0)) throw new AppError('قيمة الإيجار غير صحيحة')
   const s = get<{ region_id: number }>('SELECT region_id FROM stores WHERE id = ?', [id])
-  if (!s) throw new AppError('المتجر غير موجود')
+  if (!s) throw new AppError('المظلة غير موجودة')
   if (get('SELECT 1 FROM stores WHERE code = ? AND region_id = ? AND id <> ?', [code, s.region_id, id]))
-    throw new AppError(`المتجر رقم ${code} موجود مسبقاً في هذه المنطقة`)
+    throw new AppError(`المظلة رقم ${code} موجودة مسبقاً في هذا القاطع`)
   run('UPDATE stores SET code = ?, rent_amount = ? WHERE id = ?', [code, rent, id])
 }
 
-/** حذف متجر مع مدفوعاته وإيصالاته وإيراداتها في الخزينة */
+/** حذف مظلة مع مدفوعاتها وإيصالاتها وإيراداتها في الخزينة */
 function purgeStore(id: number): void {
   run('DELETE FROM incomes WHERE payment_id IN (SELECT id FROM payments WHERE store_id = ?)', [id])
   run('DELETE FROM payments WHERE store_id = ?', [id])
@@ -211,9 +211,9 @@ function cleanTenant(t: TenantInput): TenantInput {
 export function assignTenant(storeId: number, input: TenantInput): number {
   requirePerm('tenants', 'add')
   const t = cleanTenant(input)
-  if (!get('SELECT 1 FROM stores WHERE id = ?', [storeId])) throw new AppError('المتجر غير موجود')
+  if (!get('SELECT 1 FROM stores WHERE id = ?', [storeId])) throw new AppError('المظلة غير موجودة')
   if (get('SELECT 1 FROM tenants WHERE store_id = ?', [storeId]))
-    throw new AppError('هذا المتجر مؤجّر حالياً. احذف المستأجر الحالي أولاً.')
+    throw new AppError('هذه المظلة مؤجّرة حالياً. احذف المستأجر الحالي أولاً.')
   return run(
     `INSERT INTO tenants (full_name, phone, email, store_id, type, created_at, registered_at) VALUES (?,?,?,?,?,?,?)`,
     [t.full_name, t.phone || null, t.email || null, storeId, t.type!, t.start_date, nowStamp()]
@@ -233,7 +233,7 @@ export function updateTenant(id: number, input: TenantInput): void {
   ])
 }
 
-/** حذف المستأجر ومدفوعاته وإيراداتها (يصبح المتجر شاغراً) */
+/** حذف المستأجر ومدفوعاته وإيراداتها (تصبح المظلة شاغرة) */
 export function deleteTenant(id: number): void {
   requirePerm('tenants', 'delete')
   tx(() => {

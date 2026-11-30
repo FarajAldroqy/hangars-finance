@@ -21,7 +21,7 @@ export default function Monthly() {
   const rows = data || []
   const total = rows.reduce((s, r) => s + r.total, 0)
   const receipts = rows.reduce((s, r) => s + r.count, 0)
-  const regionName = region ? regions?.find((r) => r.id === region)?.name : 'جميع المناطق'
+  const regionName = region ? regions?.find((r) => r.id === region)?.name : 'جميع القواطع'
 
   const print = () =>
     printTable({
@@ -41,7 +41,7 @@ export default function Monthly() {
         actions={
           <>
             <Select className="w-44" value={region ?? ''} onChange={(e) => setRegion(Number(e.target.value) || null)}>
-              <option value="">جميع المناطق</option>
+              <option value="">جميع القواطع</option>
               {regions?.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </Select>
             <MonthSelect value={month} onChange={(m) => setMonth(m || now.month)} />

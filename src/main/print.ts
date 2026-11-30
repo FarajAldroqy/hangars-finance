@@ -121,39 +121,37 @@ export function receiptHtml(r: ReceiptData): string {
     </div>
     <div class="meta">
       <div><span>التاريخ:</span> <bdi dir="ltr">${esc(date.replace(/-/g, '/'))} ${esc(time.slice(0, 5))}</bdi></div>
-      <div><span>المنطقة:</span> ${esc(r.region_name)}</div>
+      <div><span>القاطع:</span> ${esc(r.region_name)}</div>
     </div>
     <div class="line">بقيمة إيجار شهري قدرها (<b>${money(r.rent_amount)} ${esc(s.currency)}</b>) عن الفترة ${esc(periods(r.payments))}</div>
     <table>
-      <thead><tr><th>إسم المنتفع</th><th>رقم المحل</th><th>القيمة المحصّلة عن<br><small>${esc(monthsLabel)}</small></th></tr></thead>
+      <thead><tr><th>إسم المنتفع</th><th>رقم المظلة</th><th>القيمة المحصّلة عن<br><small>${esc(monthsLabel)}</small></th></tr></thead>
       <tbody><tr><td>${esc(r.tenant_name)}</td><td>${esc(r.store_code)}</td><td class="amt">${money(r.total)} ${esc(s.currency)}</td></tr></tbody>
     </table>
     <div class="words">فقط ( <b>${esc(amountToArabicWords(r.total, 'دينار ليبي'))}</b> ) لا غير</div>
     ${r.note || penalties.length ? `<div class="notes">${r.note ? 'ملاحظات: ' + esc(r.note) + ' ' : ''}${esc(penaltyText)}</div>` : ''}
-    <div class="sign"><div>المحصّل: ${esc(r.created_by || '')}</div><div>${esc(s.office_name)} <span class="sl"></span></div></div>
+    <div class="sign"><div>توقيع: <span class="sl"></span></div></div>
   </div>`
 
-  const copies = Array.from({ length: s.receipt_copies }, () => one).join('<div class="cut"></div>')
-  return page(`إيصال ${r.receipt_number}`, `<div class="sheet receipts">${copies}</div>`, {
-    size: 'A4',
+  return page(`إيصال ${r.receipt_number}`, `<div class="sheet receipts">${one}</div>`, {
+    size: 'A5',
     extraCss: `
-    .receipts{max-width:760px;padding:20px}
+    .receipts{max-width:560px;padding:20px}
     .receipt{border:1.5px solid #d1d5db;border-radius:14px;padding:16px 20px;page-break-inside:avoid}
     .rh{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
-    .tag{background:#b91c1c;color:#fff;font-weight:800;padding:8px 18px;border-radius:8px;font-size:16px;min-width:100px;text-align:center}
-    .office{flex:1;text-align:center;font-size:20px;font-weight:800;color:#1d4ed8}
+    .tag{background:#b91c1c;color:#fff;font-weight:800;padding:6px 14px;border-radius:8px;font-size:14px;min-width:84px;text-align:center}
+    .office{flex:1;text-align:center;font-size:18px;font-weight:800;color:#1d4ed8}
     .rn{font-size:13px;color:#374151;font-weight:600;margin-top:2px}
-    .logo{width:72px;height:72px;object-fit:cover;border-radius:10px;border:1px solid #e5e7eb}
+    .logo{width:68px;height:68px;object-fit:contain}
     .meta{display:flex;justify-content:space-between;font-size:13px;margin:4px 0}
     .meta span{color:#6b7280}
     .line{font-size:13px;margin:6px 0 10px}
     .amt{font-weight:800;color:#1d4ed8;font-size:15px}
     .words{text-align:center;margin-top:12px;font-size:14px}
     .notes{margin-top:8px;font-size:12px;color:#b91c1c}
-    .sign{display:flex;justify-content:space-between;margin-top:18px;font-size:13px}
+    .sign{display:flex;justify-content:flex-end;margin-top:22px;font-size:13px}
     .sl{display:inline-block;border-bottom:1.5px solid #111;width:110px;margin-inline-start:8px}
-    .cut{border-top:2px dashed #cbd5e1;margin:18px 0}
-    @media print{.receipts{padding:0}.cut{margin:10px 0}}`
+    @media print{.receipts{padding:0}}`
   })
 }
 

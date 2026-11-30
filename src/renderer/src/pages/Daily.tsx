@@ -28,7 +28,7 @@ export default function Daily() {
 
   const rows = data || []
   const tot = rows.reduce((a, r) => ({ income: a.income + r.income, expense: a.expense + r.expense, net: a.net + r.net }), { income: 0, expense: 0, net: 0 })
-  const regionName = region ? regions?.find((r) => r.id === region)?.name : 'جميع المناطق'
+  const regionName = region ? regions?.find((r) => r.id === region)?.name : 'جميع القواطع'
   const period = year ? (month ? `${AR_MONTHS[month]} ${year}` : `سنة ${year}`) : 'كل الفترات'
 
   const removeTx = async (t: DailyTx) => {
@@ -56,7 +56,7 @@ export default function Daily() {
     printTable({
       title: 'تقرير الجباية اليومية التفصيلي',
       subtitle: `${regionName} — ${period}`,
-      headers: ['التاريخ', 'الوقت', 'المنطقة', 'النوع', 'المبلغ', 'البيان', 'بواسطة'],
+      headers: ['التاريخ', 'الوقت', 'القاطع', 'النوع', 'المبلغ', 'البيان', 'بواسطة'],
       rows: all.map((t) => [t.date, t.created_at.slice(11, 16), t.region_name || 'عام', t.type === 'income' ? 'إيراد' : 'مصروف', money(t.amount), t.note || '', t.created_by || '']),
       rowClasses: all.map((t) => ['', '', '', t.type === 'income' ? 'paid' : 'unpaid', '', '', '']),
       footer: ['الصافي', '', '', '', money(tot.net), `إيرادات ${money(tot.income)} — مصروفات ${money(tot.expense)}`, ''],
@@ -69,7 +69,7 @@ export default function Daily() {
     printTable({
       title: `تفاصيل حركة يوم ${day.day_name} ${day.date}`,
       subtitle: regionName,
-      headers: ['الوقت', 'المنطقة', 'النوع', 'المبلغ', 'البيان'],
+      headers: ['الوقت', 'القاطع', 'النوع', 'المبلغ', 'البيان'],
       rows: details.map((t) => [t.created_at.slice(11, 16), t.region_name || 'عام', t.type === 'income' ? 'إيراد' : 'مصروف', money(t.amount), t.note || '']),
       footer: ['', '', 'الصافي', money(day.net), `إيرادات ${money(day.income)} — مصروفات ${money(day.expense)}`]
     })
@@ -89,7 +89,7 @@ export default function Daily() {
       <PageHeader
         icon={<CalendarDays className="h-5 w-5" />}
         title="الجباية اليومية"
-        subtitle="إيرادات ومصروفات يومية لكل منطقة — تُسجَّل تلقائياً في الخزينة"
+        subtitle="إيرادات ومصروفات يومية لكل قاطع — تُسجَّل تلقائياً في الخزينة"
         actions={
           <>
             <button className="btn btn-outline" onClick={() => print(false)}><Printer className="h-4 w-4" /> ملخص</button>
@@ -113,7 +113,7 @@ export default function Daily() {
       <div className="card">
         <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-4 dark:border-slate-800">
           <Select className="w-48" value={region ?? ''} onChange={(e) => setRegion(Number(e.target.value) || null)}>
-            <option value="">جميع المناطق</option>
+            <option value="">جميع القواطع</option>
             {regions?.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
           </Select>
           <Segmented value={type} onChange={setType} options={[{ value: 'all', label: 'الكل' }, { value: 'income', label: 'إيرادات فقط' }, { value: 'expense', label: 'مصروفات فقط' }]} />
@@ -195,7 +195,7 @@ export default function Daily() {
           <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800">
             <table className="tbl">
               <thead>
-                <tr><th>الوقت</th><th>النوع</th><th>المنطقة</th><th>المبلغ</th><th>البيان</th><th className="w-10"></th></tr>
+                <tr><th>الوقت</th><th>النوع</th><th>القاطع</th><th>المبلغ</th><th>البيان</th><th className="w-10"></th></tr>
               </thead>
               <tbody>
                 {details.map((t) => (

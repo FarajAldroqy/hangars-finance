@@ -38,6 +38,8 @@ export function loadSettings(): Settings {
   } catch {
     /* defaults */
   }
+  // الاسم القديم الافتراضي يُستبدل بالاسم الجديد
+  if (s.office_name === 'الإدارة المالية للهناجر') s.office_name = BRAND.officeName
   cache = { ...DEFAULTS, ...s }
   return cache
 }
@@ -65,7 +67,7 @@ export function logoPath(): string {
     if (fs.existsSync(custom + ext)) return custom + ext
   }
   const base = app.isPackaged ? path.join(process.resourcesPath, 'resources') : path.join(app.getAppPath(), 'resources')
-  return path.join(base, 'receipt_logo.jpg')
+  return path.join(base, 'receipt_logo.png')
 }
 
 export function logoDataUrl(): string {

@@ -62,9 +62,9 @@ export function MoneyDialog({
     >
       <div className="space-y-4">
         {regions && (
-          <Field label="المنطقة">
+          <Field label="القاطع">
             <Select value={region ?? ''} onChange={(e) => setRegion(Number(e.target.value) || null)}>
-              <option value="">عام (بدون منطقة)</option>
+              <option value="">عام (بدون قاطع)</option>
               {regions.map((r) => (
                 <option key={r.id} value={r.id}>{r.name}</option>
               ))}

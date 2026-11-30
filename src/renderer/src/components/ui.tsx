@@ -329,7 +329,7 @@ export const STATUS_META: Record<string, { label: string; cls: string; dot: stri
   partial: { label: 'مدفوع وعليه متأخرات', cls: 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-400', dot: 'bg-sky-500', color: '#0ea5e9' },
   unpaid: { label: 'لم يُدفع', cls: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400', dot: 'bg-amber-500', color: '#f59e0b' },
   late: { label: 'متأخر', cls: 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400', dot: 'bg-rose-500', color: '#f43f5e' },
-  vacant: { label: 'شاغر', cls: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400', dot: 'bg-slate-400', color: '#94a3b8' },
+  vacant: { label: 'شاغرة', cls: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400', dot: 'bg-slate-400', color: '#94a3b8' },
   future: { label: 'عقد لم يبدأ', cls: 'bg-violet-50 text-violet-700 dark:bg-violet-500/10 dark:text-violet-400', dot: 'bg-violet-500', color: '#8b5cf6' }
 }
 

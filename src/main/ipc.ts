@@ -121,7 +121,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     ]
     await openPrintWindow(
       tableHtml({
-        title: `تقرير أرشيفي — المتجر ${store.code}`,
+        title: `تقرير أرشيفي — المظلة ${store.code}`,
         subtitle: `${store.region_name} — المستأجر: ${store.tenant_name || '—'} — الإيجار: ${money(store.rent_amount)} — إجمالي الديون: ${money(totalDue)}`,
         headers: ['الشهر', 'المبلغ', 'رقم الإيصال', 'ملاحظات', 'الحالة'],
         rows,

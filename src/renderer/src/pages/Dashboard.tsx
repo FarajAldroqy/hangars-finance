@@ -47,9 +47,9 @@ export default function Dashboard() {
       ) : data ? (
         <div className="space-y-6">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard label="المناطق" value={data.regions} icon={<MapPinned className="h-5 w-5" />} tone="violet" onClick={can('regions') ? () => nav('/regions') : undefined} />
+            <StatCard label="القواطع" value={data.regions} icon={<MapPinned className="h-5 w-5" />} tone="violet" onClick={can('regions') ? () => nav('/regions') : undefined} />
             <StatCard
-              label="المتاجر"
+              label="المظلات"
               value={data.stores}
               hint={`مؤجّرة ${data.rented} • شاغرة ${data.vacant} • إشغال ${occupied}%`}
               icon={<Store className="h-5 w-5" />}
@@ -98,7 +98,7 @@ export default function Dashboard() {
               </div>
             </Card>
 
-            <Card title={`حالة المتاجر — ${AR_MONTHS[month]}`} bodyClass="p-5">
+            <Card title={`حالة المظلات — ${AR_MONTHS[month]}`} bodyClass="p-5">
               {pie.length ? (
                 <>
                   <div className="relative h-48" dir="ltr">
@@ -114,7 +114,7 @@ export default function Dashboard() {
                     </ResponsiveContainer>
                     <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
                       <div className="num text-2xl font-extrabold text-slate-900 dark:text-white">{data.stores}</div>
-                      <div className="text-xs text-slate-500">متجر</div>
+                      <div className="text-xs text-slate-500">مظلة</div>
                     </div>
                   </div>
                   <div className="mt-4 space-y-2">
@@ -130,7 +130,7 @@ export default function Dashboard() {
                   </div>
                 </>
               ) : (
-                <Empty title="لا توجد متاجر بعد" hint="ابدأ بإضافة منطقة ثم متاجرها" />
+                <Empty title="لا توجد مظلات بعد" hint="ابدأ بإضافة قاطع ثم مظلاته" />
               )}
             </Card>
           </div>
@@ -144,7 +144,7 @@ export default function Dashboard() {
                       <tr>
                         <th>الإيصال</th>
                         <th>المستأجر</th>
-                        <th>المتجر</th>
+                        <th>المظلة</th>
                         <th>عن شهر</th>
                         <th>المبلغ</th>
                         <th>التاريخ</th>
@@ -175,8 +175,8 @@ export default function Dashboard() {
               {can('treasury') && (
                 <StatCard label="رصيد الخزينة" value={`${money(data.balance)} ${cur}`} icon={<Wallet className="h-5 w-5" />} tone={data.balance >= 0 ? 'cyan' : 'rose'} onClick={() => nav('/treasury')} />
               )}
-              <StatCard label="متاجر مؤجّرة" value={data.rented} hint={`نسبة الإشغال ${occupied}%`} icon={<KeyRound className="h-5 w-5" />} tone="green" />
-              <StatCard label="متاجر شاغرة" value={data.vacant} icon={<DoorOpen className="h-5 w-5" />} tone="slate" />
+              <StatCard label="مظلات مؤجّرة" value={data.rented} hint={`نسبة الإشغال ${occupied}%`} icon={<KeyRound className="h-5 w-5" />} tone="green" />
+              <StatCard label="مظلات شاغرة" value={data.vacant} icon={<DoorOpen className="h-5 w-5" />} tone="slate" />
             </div>
           </div>
         </div>

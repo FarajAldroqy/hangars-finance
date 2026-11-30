@@ -39,7 +39,7 @@ export function StoreDialog({
     const r = Number(rent)
     const ok = store ? await tryApi('stores:update', store.id, code, r) : await tryApi('stores:create', regionId, code, r)
     if (ok === undefined) return
-    toast.success(store ? 'تم تعديل المتجر' : `تمت إضافة المتجر ${toLatinDigits(code)}`)
+    toast.success(store ? 'تم تعديل المظلة' : `تمت إضافة المظلة ${toLatinDigits(code)}`)
     onSaved()
     if (!store && keepOpen) {
       // إضافة متتالية: نقترح الرقم التالي ونُبقي الإيجار
@@ -54,7 +54,7 @@ export function StoreDialog({
       onClose={onClose}
       size="sm"
       icon={<Store className="h-5 w-5" />}
-      title={store ? `تعديل المتجر ${store.code}` : 'إضافة متجر'}
+      title={store ? `تعديل المظلة ${store.code}` : 'إضافة مظلة'}
       footer={
         <>
           {!store && <div className="me-auto"><Toggle checked={keepOpen} onChange={setKeepOpen} label={<span className="text-xs text-slate-500">إضافة متتالية</span>} /></div>}
@@ -64,7 +64,7 @@ export function StoreDialog({
       }
     >
       <div className="grid grid-cols-2 gap-4">
-        <Field label="رقم / كود المتجر">
+        <Field label="رقم المظلة">
           <Input autoFocus value={code} onChange={(e) => setCode(e.target.value)} />
         </Field>
         <Field label="قيمة الإيجار الشهري">
@@ -143,12 +143,12 @@ export function TenantDialog({
     >
       <div className="grid grid-cols-2 gap-4">
         {needStore && (
-          <Field label="المتجر (الشاغر)" className="col-span-2">
+          <Field label="المظلة (الشاغرة)" className="col-span-2">
             <Select value={pickStore ?? ''} onChange={(e) => setPickStore(Number(e.target.value) || null)}>
-              <option value="">— اختر متجراً شاغراً —</option>
+              <option value="">— اختر مظلة شاغرة —</option>
               {vacant?.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.region_name} — متجر {s.code}
+                  {s.region_name} — مظلة {s.code}
                 </option>
               ))}
             </Select>
@@ -284,7 +284,7 @@ export function PayDialog({ open, onClose, store, onPaid }: { open: boolean; onC
       onClose={onClose}
       size="lg"
       icon={<CreditCard className="h-5 w-5" />}
-      title={store ? `سداد إيجار — متجر ${store.code}` : 'سداد'}
+      title={store ? `سداد إيجار — مظلة ${store.code}` : 'سداد'}
       footer={
         <>
           <div className="me-auto text-sm">
@@ -417,11 +417,11 @@ export function HistoryDialog({ open, onClose, store, onChanged }: { open: boole
   }
 
   return (
-    <Modal open={open} onClose={onClose} size="lg" icon={<History className="h-5 w-5" />} title={store ? `سجل مدفوعات المتجر ${store.code} — ${store.tenant_name || ''}` : ''}>
+    <Modal open={open} onClose={onClose} size="lg" icon={<History className="h-5 w-5" />} title={store ? `سجل مدفوعات المظلة ${store.code} — ${store.tenant_name || ''}` : ''}>
       {loading && !data ? (
         <Loading />
       ) : !data?.length ? (
-        <Empty title="لا يوجد مستأجر أو سجل لهذا المتجر" />
+        <Empty title="لا يوجد مستأجر أو سجل لهذه المظلة" />
       ) : (
         <>
           <div className="mb-4 grid grid-cols-3 gap-3 text-center">

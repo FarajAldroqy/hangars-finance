@@ -24,7 +24,7 @@ function storeTenant(storeId: number): StoreTenant {
      WHERE s.id = ?`,
     [storeId]
   )
-  if (!r) throw new AppError('المتجر غير موجود')
+  if (!r) throw new AppError('المظلة غير موجودة')
   return r
 }
 
@@ -93,7 +93,7 @@ export function pay(req: PayRequest): string {
   const user = requirePerm('payments', 'add')
   if (!req.items?.length) throw new AppError('اختر شهراً واحداً على الأقل للسداد')
   const st = storeTenant(req.store_id)
-  if (st.tenant_id == null) throw new AppError('لا يمكن تسجيل دفعة لمتجر بدون مستأجر')
+  if (st.tenant_id == null) throw new AppError('لا يمكن تسجيل دفعة لمظلة بدون مستأجر')
   const paid = paidSet(req.store_id, st.tenant_id)
   const items = [...req.items].sort((a, b) => ym(a.year, a.month) - ym(b.year, b.month))
   for (const it of items) {
@@ -123,7 +123,7 @@ export function pay(req: PayRequest): string {
       ).lastId
       run(`INSERT INTO incomes (amount, reason, payment_id, created_at) VALUES (?,?,?,?)`, [
         it.amount,
-        `دفعة إيجار للمتجر رقم ${st.code} - منطقة ${st.region_name} عن شهر ${it.month}/${it.year} (إيصال ${rn})`,
+        `دفعة إيجار للمظلة رقم ${st.code} - قاطع ${st.region_name} عن شهر ${it.month}/${it.year} (إيصال ${rn})`,
         pid,
         now
       ])
@@ -252,7 +252,7 @@ export function storePaymentsForReport(storeId: number) {
   return { store: st, payments, debts }
 }
 
-/** جرد سنوي: حالة كل متجر في كل شهر من شهور السنة */
+/** جرد سنوي: حالة كل مظلة في كل شهر من شهور السنة */
 export function yearlyGrid(regionId: number, year: number) {
   requirePerm('stores')
   const stores = all<StoreTenant & { id: number }>(

@@ -27,7 +27,7 @@ import { BRAND } from '@shared/brand'
 
 const NAV: { to: string; label: string; icon: typeof LayoutDashboard; section: Section; group?: string }[] = [
   { to: '/', label: 'الرئيسية', icon: LayoutDashboard, section: 'dashboard' },
-  { to: '/regions', label: 'المناطق والمتاجر', icon: MapPinned, section: 'regions', group: 'العقارات' },
+  { to: '/regions', label: 'القواطع', icon: MapPinned, section: 'regions', group: 'العقارات' },
   { to: '/tenants', label: 'المستأجرون', icon: Users, section: 'tenants', group: 'العقارات' },
   { to: '/payments', label: 'المدفوعات', icon: Receipt, section: 'payments', group: 'العقارات' },
   { to: '/treasury', label: 'الخزينة', icon: Wallet, section: 'treasury', group: 'المالية' },

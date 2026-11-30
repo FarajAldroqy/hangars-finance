@@ -44,7 +44,7 @@ export default function Payments() {
     printTable({
       title: 'تقرير المدفوعات',
       subtitle: `${by === 'paid' ? 'حسب تاريخ الدفع' : 'حسب شهر الإيجار'} — ${period}${region ? ' — ' + regions?.find((r) => r.id === region)?.name : ''}`,
-      headers: ['رقم الإيصال', 'عن شهر', 'المنطقة', 'المتجر', 'المستأجر', 'المبلغ', 'تاريخ الدفع', 'الملاحظات'],
+      headers: ['رقم الإيصال', 'عن شهر', 'القاطع', 'المظلة', 'المستأجر', 'المبلغ', 'تاريخ الدفع', 'الملاحظات'],
       rows: list.map((p) => [p.receipt_number || '', `${p.month}/${p.year}`, p.region_name || '', p.store_code || '', p.tenant_name || '', money(p.amount), p.created_at.slice(0, 16), p.note || '']),
       footer: ['المجموع', '', '', '', '', money(total), '', ''],
       landscape: true
@@ -64,11 +64,11 @@ export default function Payments() {
       />
       <div className="card">
         <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-4 dark:border-slate-800">
-          <SearchBox value={q} onChange={setQ} placeholder="مستأجر، متجر، رقم إيصال..." />
+          <SearchBox value={q} onChange={setQ} placeholder="مستأجر، مظلة، رقم إيصال..." />
           <Segmented value={by} onChange={setBy} options={[{ value: 'paid', label: 'حسب تاريخ الدفع' }, { value: 'rent', label: 'حسب شهر الإيجار' }]} />
           <div className="ms-auto flex flex-wrap items-center gap-2">
             <Select className="w-44" value={region ?? ''} onChange={(e) => setRegion(Number(e.target.value) || null)}>
-              <option value="">جميع المناطق</option>
+              <option value="">جميع القواطع</option>
               {regions?.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </Select>
             <MonthSelect value={month} onChange={setMonth} allowAll />
@@ -87,7 +87,7 @@ export default function Payments() {
                   <th>رقم الإيصال</th>
                   <th>عن شهر</th>
                   <th>المستأجر</th>
-                  <th>المتجر</th>
+                  <th>المظلة</th>
                   <th>المبلغ</th>
                   <th>تاريخ الدفع</th>
                   <th>ملاحظات</th>

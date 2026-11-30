@@ -190,8 +190,11 @@ export async function importLegacy(file: string): Promise<ImportSummary> {
 const SHEET_ALIASES: Record<string, string> = {
   regions: 'regions',
   'المناطق': 'regions',
+  'القواطع': 'regions',
   stores: 'stores',
   'المتاجر': 'stores',
+  'الهناجر': 'stores',
+  'المظلات': 'stores',
   tenants: 'tenants',
   'المستأجرين': 'tenants',
   'المستاجرين': 'tenants'
@@ -201,8 +204,14 @@ const COL_ALIASES: Record<string, string> = {
   'الاسم': 'name',
   'المنطقة': 'region',
   'اسم المنطقة': 'region',
+  'القاطع': 'region',
+  'اسم القاطع': 'region',
   'رقم المتجر': 'code',
   'كود المتجر': 'code',
+  'رقم الهنجر': 'code',
+  'كود الهنجر': 'code',
+  'رقم المظلة': 'code',
+  'كود المظلة': 'code',
   'الإيجار': 'rent_amount',
   'قيمة الإيجار': 'rent_amount',
   'اسم المستأجر': 'full_name',
@@ -229,7 +238,7 @@ export function importExcel(file: string): { regions: number; stores: number; te
       Object.fromEntries(Object.entries(r).map(([k, v]) => [COL_ALIASES[k.trim()] || k.trim().toLowerCase(), v instanceof Date ? v.toISOString().slice(0, 10) : v]))
     )
   }
-  if (!Object.keys(sheets).length) throw new AppError('لم يتم العثور على أوراق باسم regions أو stores أو tenants (أو المناطق/المتاجر/المستأجرين)')
+  if (!Object.keys(sheets).length) throw new AppError('لم يتم العثور على أوراق باسم regions أو stores أو tenants (أو القواطع/المظلات/المستأجرين)')
 
   const regionId = (r: Row): number | null => {
     if (r.region_id != null) return num(r.region_id)

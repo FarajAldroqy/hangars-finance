@@ -20,7 +20,7 @@ export default function Regions() {
     if (!edit) return
     const ok = edit.id ? await tryApi('regions:update', edit.id, edit.name) : await tryApi('regions:create', edit.name)
     if (ok !== undefined) {
-      toast.success(edit.id ? 'تم تعديل المنطقة' : 'تمت إضافة المنطقة')
+      toast.success(edit.id ? 'تم تعديل القاطع' : 'تمت إضافة القاطع')
       setEdit(null)
       reload()
     }
@@ -28,11 +28,11 @@ export default function Regions() {
 
   const remove = async (r: Region) => {
     const msg = r.stores_count
-      ? `ستُحذف منطقة "${r.name}" مع ${r.stores_count} متجراً وجميع مستأجريها ومدفوعاتها نهائياً. لا يمكن التراجع عن ذلك.`
-      : `هل تريد حذف منطقة "${r.name}"؟`
-    if (!(await confirm({ title: 'حذف منطقة', message: msg, danger: true, confirmText: 'حذف نهائي' }))) return
+      ? `سيُحذف قاطع "${r.name}" مع ${r.stores_count} مظلة وجميع مستأجريه ومدفوعاته نهائياً. لا يمكن التراجع عن ذلك.`
+      : `هل تريد حذف قاطع "${r.name}"؟`
+    if (!(await confirm({ title: 'حذف قاطع', message: msg, danger: true, confirmText: 'حذف نهائي' }))) return
     if ((await tryApi('regions:delete', r.id)) !== undefined) {
-      toast.success('تم حذف المنطقة')
+      toast.success('تم حذف القاطع')
       reload()
     }
   }
@@ -43,14 +43,14 @@ export default function Regions() {
     <div className="fade-in">
       <PageHeader
         icon={<MapPinned className="h-5 w-5" />}
-        title="المناطق والمتاجر"
-        subtitle="اختر منطقة لعرض متاجرها وإدارة المستأجرين والسداد"
+        title="القواطع"
+        subtitle="اختر قاطعاً لعرض مظلاته وإدارة المستأجرين والسداد"
         actions={
           <>
-            <SearchBox value={q} onChange={setQ} placeholder="ابحث عن منطقة..." />
+            <SearchBox value={q} onChange={setQ} placeholder="ابحث عن قاطع..." />
             {can('regions', 'add') && (
               <button className="btn btn-primary" onClick={() => setEdit({ name: '' })}>
-                <Plus className="h-4 w-4" /> منطقة جديدة
+                <Plus className="h-4 w-4" /> إضافة قاطع
               </button>
             )}
           </>
@@ -63,9 +63,9 @@ export default function Regions() {
         <div className="card">
           <Empty
             icon={<MapPinned className="h-7 w-7" />}
-            title={q ? 'لا توجد نتائج' : 'لا توجد مناطق بعد'}
-            hint={!q && 'أضف أول منطقة لتبدأ بإضافة المتاجر'}
-            action={!q && can('regions', 'add') && <button className="btn btn-primary" onClick={() => setEdit({ name: '' })}><Plus className="h-4 w-4" /> إضافة منطقة</button>}
+            title={q ? 'لا توجد نتائج' : 'لا توجد قواطع بعد'}
+            hint={!q && 'أضف أول قاطع لتبدأ بإضافة المظلات'}
+            action={!q && can('regions', 'add') && <button className="btn btn-primary" onClick={() => setEdit({ name: '' })}><Plus className="h-4 w-4" /> إضافة قاطع</button>}
           />
         </div>
       ) : (
@@ -84,7 +84,7 @@ export default function Regions() {
                     <div>
                       <div className="font-extrabold text-slate-900 dark:text-white">{r.name}</div>
                       <div className="mt-0.5 flex items-center gap-1 text-xs text-slate-500">
-                        <Store className="h-3.5 w-3.5" /> {total} متجر
+                        <Store className="h-3.5 w-3.5" /> {total} مظلة
                       </div>
                     </div>
                   </div>
@@ -113,7 +113,7 @@ export default function Regions() {
                   </div>
                 </div>
                 <div className="mt-4 flex items-center justify-end text-xs font-bold text-brand-600 opacity-0 transition group-hover:opacity-100 dark:text-brand-400">
-                  عرض المتاجر <ChevronLeft className="h-4 w-4" />
+                  عرض المظلات <ChevronLeft className="h-4 w-4" />
                 </div>
               </div>
             )
@@ -126,7 +126,7 @@ export default function Regions() {
         onClose={() => setEdit(null)}
         size="sm"
         icon={<MapPinned className="h-5 w-5" />}
-        title={edit?.id ? 'تعديل منطقة' : 'منطقة جديدة'}
+        title={edit?.id ? 'تعديل قاطع' : 'إضافة قاطع'}
         footer={
           <>
             <button className="btn btn-soft" onClick={() => setEdit(null)}>
@@ -138,7 +138,7 @@ export default function Regions() {
           </>
         }
       >
-        <Field label="اسم المنطقة">
+        <Field label="اسم القاطع">
           <Input autoFocus value={edit?.name || ''} onChange={(e) => setEdit((s) => s && { ...s, name: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && save()} />
         </Field>
       </Modal>

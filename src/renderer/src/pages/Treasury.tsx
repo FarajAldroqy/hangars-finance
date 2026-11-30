@@ -5,7 +5,7 @@ import { useApi, currentYm } from '@/lib/hooks'
 import { useAuth } from '@/lib/auth'
 import { tryApi } from '@/lib/api'
 import { printTable } from '@/lib/print'
-import { Card, clsx, confirm, Empty, Loading, MonthSelect, PageHeader, Select, YearSelect } from '@/components/ui'
+import { Card, clsx, confirm, Empty, Input, Loading, MonthSelect, PageHeader, Select, YearSelect } from '@/components/ui'
 import { MoneyDialog } from '@/components/MoneyDialog'
 import { AR_MONTHS, money } from '@shared/format'
 import type { MoneyEntry } from '@shared/types'
@@ -26,10 +26,24 @@ export default function Treasury() {
   const [year, setYear] = useState<number | null>(now.year)
   const [month, setMonth] = useState<number | null>(now.month)
   const [day, setDay] = useState<number | null>(null)
-  const { data, loading, reload } = useApi<TData>('treasury:get', [{ year, month: year ? month : null, day: year && month ? day : null }])
+  const [mode, setMode] = useState<'month' | 'range'>('month')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [region, setRegion] = useState<number | null>(null)
+  const { data: regions } = useApi<{ id: number; name: string }[]>('regions:options', [])
+  const filter =
+    mode === 'range'
+      ? { from: from || null, to: to || null, region_id: region }
+      : { year, month: year ? month : null, day: year && month ? day : null, region_id: region }
+  const { data, loading, reload } = useApi<TData>('treasury:get', [filter])
   const [dlg, setDlg] = useState<'income' | 'expense' | null>(null)
 
-  const period = !year ? 'كل الفترات' : !month ? `سنة ${year}` : day ? `${day}/${month}/${year}` : `${AR_MONTHS[month]} ${year}`
+  const datePeriod =
+    mode === 'range'
+      ? from && to ? `من ${from} إلى ${to}` : from ? `من ${from}` : to ? `حتى ${to}` : 'كل الفترات'
+      : !year ? 'كل الفترات' : !month ? `سنة ${year}` : day ? `${day}/${month}/${year}` : `${AR_MONTHS[month]} ${year}`
+  const regionName = region ? regions?.find((x) => x.id === region)?.name : null
+  const period = regionName ? `${datePeriod} — ${regionName}` : datePeriod
 
   const remove = async (kind: 'income' | 'expense', e: Entry) => {
     if (!(await confirm({ title: 'حذف قيد', danger: true, confirmText: 'حذف', message: `حذف ${kind === 'income' ? 'الإيراد' : 'المصروف'} "${e.reason}" بمبلغ ${money(e.amount)}؟` }))) return
@@ -140,15 +154,45 @@ export default function Treasury() {
           </div>
 
           <div className="card flex flex-wrap items-center gap-2 p-3">
+            <span className="px-2 text-sm font-semibold text-slate-500">القاطع:</span>
+            <Select className="w-40" value={region ?? ''} onChange={(e) => setRegion(Number(e.target.value) || null)}>
+              <option value="">جميع القواطع</option>
+              {regions?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </Select>
             <span className="px-2 text-sm font-semibold text-slate-500">الفترة:</span>
-            <YearSelect value={year} onChange={setYear} allowAll />
-            {year && <MonthSelect value={month} onChange={(m) => { setMonth(m); setDay(null) }} allowAll />}
-            {year && month && (
-              <Select className="w-28" value={day ?? ''} onChange={(e) => setDay(Number(e.target.value) || null)}>
-                <option value="">كل الأيام</option>
-                {Array.from({ length: days }, (_, i) => <option key={i} value={i + 1}>يوم {i + 1}</option>)}
-              </Select>
+            <Select className="w-40" value={mode} onChange={(e) => {
+                const m = e.target.value as 'month' | 'range'
+                setMode(m)
+                if (m === 'range' && !from && !to) {
+                  // افتراضياً: من أول الشهر الحالي حتى اليوم
+                  const d = new Date(), pad = (n: number) => String(n).padStart(2, '0')
+                  setFrom(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-01`)
+                  setTo(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`)
+                }
+              }}>
+              <option value="month">حسب الشهر</option>
+              <option value="range">من تاريخ إلى تاريخ</option>
+            </Select>
+            {mode === 'month' ? (
+              <>
+                <YearSelect value={year} onChange={setYear} allowAll />
+                {year && <MonthSelect value={month} onChange={(m) => { setMonth(m); setDay(null) }} allowAll />}
+                {year && month && (
+                  <Select className="w-28" value={day ?? ''} onChange={(e) => setDay(Number(e.target.value) || null)}>
+                    <option value="">كل الأيام</option>
+                    {Array.from({ length: days }, (_, i) => <option key={i} value={i + 1}>يوم {i + 1}</option>)}
+                  </Select>
+                )}
+              </>
+            ) : (
+              <>
+                <span className="text-sm text-slate-500">من</span>
+                <Input type="date" className="w-40" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
+                <span className="text-sm text-slate-500">إلى</span>
+                <Input type="date" className="w-40" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
+              </>
             )}
+            {region && <span className="text-xs text-slate-400">القيود اليدوية والرواتب لا تتبع قاطعاً ولا تظهر عند اختيار قاطع</span>}
           </div>
 
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">

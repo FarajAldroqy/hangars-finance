@@ -66,7 +66,7 @@ app.whenReady().then(async () => {
   const s1 = property.createStore(r1, '١٠', 350) // أرقام عربية
   const s2 = property.createStore(r1, '2', 400)
   const s3 = property.createStore(r1, '3', 500)
-  await throws(() => property.createStore(r1, '10', 1), 'duplicate store code', 'موجود مسبقاً')
+  await throws(() => property.createStore(r1, '10', 1), 'duplicate store code', 'موجودة مسبقاً')
   let list = property.listStores(r1)
   ok(list.length === 3 && list[0].code === '2' && list[2].code === '10', 'numeric code sort + arabic digits')
   ok(list.every((s) => s.status === 'vacant'), 'all vacant')
@@ -115,7 +115,7 @@ app.whenReady().then(async () => {
   ok(rd.payments.length === 2 && rd.total === 770 && rd.region_name === 'الفندق', 'receipt details')
   const html = receiptHtml(rd)
   ok(html.includes('سبعمائة وسبعون دينار ليبي') && html.includes(rn), 'receipt html + amount words')
-  ok((html.match(/class="receipt"/g) || []).length === 3, '3 copies')
+  ok((html.match(/class="receipt"/g) || []).length === 1 && html.includes('size:A5'), 'single A5 receipt')
   ok(payments.getMonthStatuses(s1).filter((m) => m.paid).length === 3, 'month statuses')
 
   console.log('— تعديل وحذف الدفعات')
@@ -134,6 +134,11 @@ app.whenReady().then(async () => {
   ok(rows.length === 1 && rows[0].income === 200 && rows[0].expense === 50 && rows[0].net === 150, 'daily aggregate')
   ok(finance.dailyRows({ year: Y, month: M, region_id: r1 })[0].income === 120, 'daily region filter')
   ok(finance.balance() === 700 + 150, 'daily feeds treasury')
+  const tr = finance.treasury({ region_id: r1 })
+  ok(tr.incomes.some((i) => i.amount === 120) && !tr.incomes.some((i) => i.amount === 80) && tr.expenses.length === 1 && tr.expenses[0].amount === 50, 'treasury region filter')
+  const nd = new Date(), todayStr = `${nd.getFullYear()}-${String(nd.getMonth() + 1).padStart(2, '0')}-${String(nd.getDate()).padStart(2, '0')}`
+  ok(finance.treasury({ from: todayStr, to: todayStr }).incomes.length === finance.treasury({}).incomes.length, 'treasury date range includes today')
+  ok(finance.treasury({ from: '2000-01-01', to: '2000-12-31' }).incomes.length === 0, 'treasury date range excludes other dates')
   const det = finance.dailyDetails(rows[0].date, null)
   finance.deleteDaily(det.find((x) => x.type === 'expense')!.id)
   ok(finance.balance() === 700 + 200, 'delete daily removes treasury entry')
