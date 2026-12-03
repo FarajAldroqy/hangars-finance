@@ -9,7 +9,9 @@ import { initUpdater } from './updater'
 import { BRAND } from '@shared/brand'
 
 // مجلد بيانات باسم لاتيني ثابت بدل اسم المنتج العربي
-app.setPath('userData', path.join(app.getPath('appData'), BRAND.dataDir))
+// في وضع التطوير فقط: HANGARS_DATA_DIR يوجّه البرنامج إلى مجلد بيانات بديل،
+// لتشغيل الاختبارات على نسخة من القاعدة دون لمس البيانات الحقيقية
+app.setPath('userData', (!app.isPackaged && process.env.HANGARS_DATA_DIR) || path.join(app.getPath('appData'), BRAND.dataDir))
 if (!app.requestSingleInstanceLock()) app.quit()
 
 let mainWindow: BrowserWindow | null = null

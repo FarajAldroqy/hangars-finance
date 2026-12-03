@@ -232,6 +232,9 @@ export function Segmented<T extends string>({ value, onChange, options }: { valu
 }
 
 // ------------------------------------------------------------ Modal
+/** النوافذ المفتوحة حالياً بترتيب فتحها */
+const modalStack: object[] = []
+
 export function Modal({
   open,
   onClose,
@@ -239,7 +242,8 @@ export function Modal({
   icon,
   children,
   footer,
-  size = 'md'
+  size = 'md',
+  onTop = false
 }: {
   open: boolean
   onClose: () => void
@@ -248,17 +252,29 @@ export function Modal({
   children: ReactNode
   footer?: ReactNode
   size?: 'sm' | 'md' | 'lg' | 'xl'
+  /** يُعرض فوق أي نافذة أخرى مفتوحة (لنافذة التأكيد) */
+  onTop?: boolean
 }) {
+  // Escape يغلق النافذة العليا فقط (وليس كل النوافذ المفتوحة فوق بعضها)
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
   useEffect(() => {
     if (!open) return
-    const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    const token = {}
+    modalStack.push(token)
+    const h = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && modalStack[modalStack.length - 1] === token) closeRef.current()
+    }
     window.addEventListener('keydown', h)
-    return () => window.removeEventListener('keydown', h)
-  }, [open, onClose])
+    return () => {
+      window.removeEventListener('keydown', h)
+      modalStack.splice(modalStack.indexOf(token), 1)
+    }
+  }, [open])
   if (!open) return null
   const w = { sm: 'max-w-md', md: 'max-w-lg', lg: 'max-w-3xl', xl: 'max-w-5xl' }[size]
   return (
-    <div className="fade-in fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-sm" onMouseDown={onClose}>
+    <div className={clsx('fade-in fixed inset-0 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-sm', onTop ? 'z-[70]' : 'z-50')} onMouseDown={onClose}>
       <div className={clsx('pop-in card flex max-h-[90vh] w-full flex-col overflow-hidden', w)} onMouseDown={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-slate-800">
           <div className="flex items-center gap-3">
@@ -304,6 +320,7 @@ export function ConfirmHost() {
     <Modal
       open={!!state}
       onClose={() => close(false)}
+      onTop
       size="sm"
       title={state?.title}
       icon={state?.danger ? <AlertTriangle className="h-5 w-5 text-rose-500" /> : undefined}

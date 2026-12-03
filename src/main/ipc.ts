@@ -22,7 +22,9 @@ type Handler = (...args: any[]) => unknown
 function handle(channel: string, fn: Handler): void {
   ipcMain.handle(channel, async (_e, ...args) => {
     try {
-      return { ok: true, data: await fn(...args) }
+      // null بدل undefined: الواجهة تعتبر undefined فشلاً، فالعمليات التي لا تُرجع قيمة
+      // (تعديل/حذف/حفظ) كانت تنجح دون أن تُغلق النافذة أو يتحدّث الجدول
+      return { ok: true, data: (await fn(...args)) ?? null }
     } catch (err) {
       const msg = err instanceof AppError ? err.message : friendly(err)
       if (!(err instanceof AppError)) console.error(`[${channel}]`, err)
