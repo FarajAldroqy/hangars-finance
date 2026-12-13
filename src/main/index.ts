@@ -1,10 +1,10 @@
 import path from 'path'
 import fs from 'fs'
 import { app, BrowserWindow, dialog, shell, Menu } from 'electron'
-import { openDatabase, closeDatabase } from './db'
+import { startDatabase, type RecoveryProblem, type RecoveryChoice } from './recovery'
 import { registerIpc } from './ipc'
 import { userDir } from './settings'
-import { createBackup } from './backup'
+import { backupAndClose } from './backup'
 import { initUpdater } from './updater'
 import { BRAND } from '@shared/brand'
 
@@ -26,6 +26,61 @@ function logError(err: unknown): void {
 }
 process.on('uncaughtException', logError)
 process.on('unhandledRejection', logError)
+
+function fmtTime(iso: string): string {
+  const d = new Date(iso)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} الساعة ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+/** ملف القاعدة تالف أو مفقود: نسأل المستخدم بدل الإغلاق الصامت أو فتح قاعدة فارغة */
+function askOnDbProblem(p: RecoveryProblem): RecoveryChoice {
+  logError(new Error(`database ${p.reason}; valid backup: ${p.backup ? p.backup.file : 'none'}`))
+  const what = p.reason === 'corrupt' ? 'ملف قاعدة البيانات تالف' : 'ملف قاعدة البيانات مفقود'
+  const keep = 'لم يُحذف أي شيء: الملف التالف يبقى محفوظاً في مجلد البيانات.'
+  if (p.backup) {
+    const r = dialog.showMessageBoxSync({
+      type: 'warning',
+      title: BRAND.appName,
+      message: `${what} — وُجدت نسخة احتياطية سليمة`,
+      detail:
+        `تاريخ النسخة: ${fmtTime(p.backup.time)}\n\n` +
+        `عند الاسترجاع تعود البيانات كما كانت في ذلك التاريخ، وما أُدخل بعده يجب إعادة إدخاله.\n${keep}`,
+      buttons: ['استرجاع النسخة الاحتياطية', 'إغلاق'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true
+    })
+    return r === 0 ? 'restore' : 'quit'
+  }
+  const r = dialog.showMessageBoxSync({
+    type: 'error',
+    title: BRAND.appName,
+    message: `${what} ولا توجد نسخة احتياطية سليمة`,
+    detail:
+      `${keep}\n\nقبل أي إجراء انسخ هذا المجلد وتواصل مع الدعم الفني:\n${p.dir}\n\n` +
+      'يمكنك بدء العمل بقاعدة بيانات فارغة، لكن البيانات السابقة لن تكون فيها.',
+    buttons: ['إغلاق', 'بدء بقاعدة بيانات فارغة'],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true
+  })
+  return r === 1 ? 'fresh' : 'quit'
+}
+
+function tellRecovered(from: 'tmp' | 'prev'): void {
+  logError(new Error(`database recovered automatically from ${from}`))
+  dialog.showMessageBoxSync({
+    type: 'warning',
+    title: BRAND.appName,
+    message: 'تم استرجاع البيانات تلقائياً',
+    detail:
+      'ملف قاعدة البيانات كان تالفاً (غالباً بسبب انقطاع الكهرباء أثناء الحفظ)، فرجعت المنظومة إلى آخر حالة محفوظة سليمة.\n\n' +
+      'قد تكون آخر عملية قبل العطل غير موجودة: راجع آخر إيصال أو قيد أدخلته.',
+    buttons: ['متابعة'],
+    noLink: true
+  })
+}
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -68,7 +123,11 @@ function createWindow(): void {
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null)
   try {
-    await openDatabase(path.join(userDir(), 'rental.db'))
+    const opened = await startDatabase(path.join(userDir(), 'rental.db'), { choose: askOnDbProblem, recovered: tellRecovered })
+    if (!opened) {
+      app.quit()
+      return
+    }
   } catch (e) {
     logError(e)
     dialog.showErrorBox('خطأ في قاعدة البيانات', `تعذّر فتح قاعدة البيانات:\n${(e as Error).message}`)
@@ -84,17 +143,13 @@ app.whenReady().then(async () => {
   })
 })
 
-// نسخة احتياطية مشفّرة تلقائياً عند إغلاق البرنامج (كما في النظام القديم)
+// نسخة احتياطية مشفّرة تلقائياً عند إغلاق البرنامج (كما في النظام القديم).
+// لا تُؤخذ نسخة ولا يُكتب شيء إن لم تُفتح القاعدة بنجاح: نسخة من ملف تالف كانت تزيح النسخ السليمة.
 app.on('before-quit', (e) => {
   if (quitting) return
   quitting = true
   e.preventDefault()
-  try {
-    createBackup()
-  } catch (err) {
-    logError(err)
-  }
-  closeDatabase()
+  backupAndClose(logError)
   app.quit()
 })
 

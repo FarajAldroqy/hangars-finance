@@ -10,7 +10,7 @@ import { importLegacy, importExcel, dataStats } from './services/importer'
 import { AppError, getUser, requirePerm } from './services/session'
 import { createBackup, listBackups, readBackupFile } from './backup'
 import { loadSettings, saveSettings, backupDir, userDir, logoDataUrl } from './settings'
-import { openDatabase, closeDatabase, getDbPath } from './db'
+import { installDatabase, isAppDatabase, getDbPath } from './db'
 import { checkForUpdates, getUpdateState, installUpdate } from './updater'
 import { openPrintWindow, receiptHtml, tableHtml, type TableReport } from './print'
 import { AR_MONTHS, money } from '@shared/format'
@@ -178,11 +178,9 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   handle('backup:restore', async (file: string) => {
     requirePerm('settings', 'edit')
     const buf = await readBackupFile(file)
+    if (!(await isAppDatabase(buf))) throw new AppError('هذا الملف ليس نسخة احتياطية صالحة لهذه المنظومة')
     createBackup() // نسخة أمان قبل الاستبدال
-    const dbFile = getDbPath()
-    closeDatabase()
-    fs.writeFileSync(dbFile, buf)
-    await openDatabase(dbFile)
+    await installDatabase(getDbPath(), buf)
     people.logout()
     return true
   })

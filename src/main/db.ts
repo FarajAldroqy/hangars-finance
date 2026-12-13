@@ -141,45 +141,242 @@ function locateWasm(): string {
   return require.resolve('sql.js/dist/sql-wasm.wasm')
 }
 
-export async function openDatabase(file: string): Promise<void> {
-  if (!SQL) {
-    const wasmBinary = fs.readFileSync(locateWasm())
-    SQL = await initSqlJs({ wasmBinary })
+async function ensureSql(): Promise<NonNullable<typeof SQL>> {
+  if (!SQL) SQL = await initSqlJs({ wasmBinary: fs.readFileSync(locateWasm()) })
+  return SQL
+}
+
+// ---------------------------------------------------------------- سلامة الملفات
+// قواعد هذه الوحدة (بعد حادثة ضياع بيانات حقيقية):
+//  1) لا نكتب أبداً فوق ملف القاعدة مباشرة: نكتب ملفاً مؤقتاً ونثبّته على القرص (fsync) ثم نعيد تسميته.
+//  2) نحتفظ بالملف السابق (‎.prev) بجانب الحالي، فإن تلف الحالي رجعنا إليه.
+//  3) ملف تالف لا يُفتح ولا يُحذف ولا يُنسخ احتياطياً: يُترك أو يُحفظ باسم آخر للتشخيص.
+
+const SQLITE_MAGIC = 'SQLite format 3\u0000'
+
+function hasSqliteHeader(buf: Uint8Array): boolean {
+  return buf.length >= 512 && Buffer.from(buf.subarray(0, 16)).toString('latin1') === SQLITE_MAGIC
+}
+
+/** فحص كامل لبنية الملف (وليس الترويسة فقط)؛ needApp: يجب أن يحتوي جداول المنظومة */
+function checkBuffer(buf: Buffer, needApp: boolean): boolean {
+  if (!SQL || !hasSqliteHeader(buf)) return false
+  let t: Database | null = null
+  try {
+    t = new SQL.Database(buf)
+    const r = t.exec('PRAGMA quick_check')
+    if (r[0]?.values[0]?.[0] !== 'ok') return false
+    if (needApp) {
+      const n = t.exec("SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('employees','stores','tenants')")
+      if (Number(n[0]?.values[0]?.[0]) !== 3) return false
+    }
+    return true
+  } catch {
+    return false
+  } finally {
+    try {
+      t?.close()
+    } catch {
+      /* ignore */
+    }
   }
+}
+
+/** يتحقق أن الملف قاعدة SQLite سليمة البنية */
+export async function isValidSqlite(buf: Buffer): Promise<boolean> {
+  await ensureSql()
+  return checkBuffer(buf, false)
+}
+
+/** يتحقق أن الملف قاعدة بيانات سليمة لهذه المنظومة */
+export async function isAppDatabase(buf: Buffer): Promise<boolean> {
+  await ensureSql()
+  return checkBuffer(buf, true)
+}
+
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+}
+
+/** كتابة مع تثبيت على القرص: لا نعتبر الملف مكتوباً حتى يؤكد النظام وصوله للقرص */
+export function writeDurable(file: string, data: Uint8Array): void {
+  const fd = fs.openSync(file, 'w')
+  try {
+    let off = 0
+    while (off < data.length) off += fs.writeSync(fd, data, off, data.length - off, off)
+    fs.fsyncSync(fd)
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+/** إعادة تسمية مع إعادة المحاولة: في ويندوز قد يمسك برنامج الحماية الملف للحظات */
+function renameRetry(from: string, to: string): void {
+  for (let i = 0; ; i++) {
+    try {
+      fs.renameSync(from, to)
+      return
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code
+      if (i >= 8 || !['EPERM', 'EBUSY', 'EACCES'].includes(code || '')) throw e
+      sleepSync(25 * (i + 1))
+    }
+  }
+}
+
+function readIf(file: string): Buffer | null {
+  try {
+    return fs.readFileSync(file)
+  } catch {
+    return null
+  }
+}
+
+function fileStamp(): string {
+  return nowStamp().replace(/[-: ]/g, '')
+}
+
+/** يحفظ ملفاً تالفاً باسم آخر بدل حذفه */
+function quarantine(file: string): void {
+  if (!fs.existsSync(file)) return
+  let to = `${file}.corrupt-${fileStamp()}`
+  for (let i = 2; fs.existsSync(to); i++) to = `${file}.corrupt-${fileStamp()}-${i}`
+  renameRetry(file, to)
+}
+
+/** ملف القاعدة تالف أو مفقود ولا يوجد بجانبه ما يُرجع إليه */
+export class DbCorruptError extends Error {
+  constructor(
+    public readonly file: string,
+    public readonly reason: 'corrupt' | 'missing'
+  ) {
+    super(reason === 'corrupt' ? 'ملف قاعدة البيانات تالف' : 'ملف قاعدة البيانات مفقود')
+    this.name = 'DbCorruptError'
+  }
+}
+
+export interface OpenResult {
+  /** opened: فُتح الملف كالمعتاد — created: أول تشغيل — recovered: الملف الحالي تالف ورجعنا لحالة محفوظة بجانبه */
+  state: 'opened' | 'created' | 'recovered'
+  from?: 'tmp' | 'prev'
+}
+
+function closeQuiet(): void {
+  if (!db) return
+  try {
+    db.close()
+  } catch {
+    /* ignore */
+  }
+  db = null
+}
+
+/**
+ * يفتح قاعدة البيانات. لا يفتح ملفاً تالفاً أبداً ولا ينشئ قاعدة فارغة فوق بيانات موجودة:
+ * إن تلف الملف الحالي يرجع للملف المؤقت السليم أو السابق، وإلا يرمي DbCorruptError دون أن يغيّر شيئاً.
+ */
+export async function openDatabase(file: string): Promise<OpenResult> {
+  const sql = await ensureSql()
+  closeQuiet()
   dbPath = file
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  if (db) db.close()
-  db = fs.existsSync(file) ? new SQL.Database(fs.readFileSync(file)) : new SQL.Database()
-  db.exec(SCHEMA)
+  const tmp = file + '.tmp'
+  const prev = file + '.prev'
+
+  let result: OpenResult = { state: 'opened' }
+  let buf: Buffer | null = null
+  const mainBuf = readIf(file)
+  const mainOk = !!mainBuf && checkBuffer(mainBuf, true)
+
+  // 1) ملف مؤقت باقٍ = آخر حفظ لم تكتمل إعادة تسميته. إن كان سليماً فهو أحدث حالة.
+  const tmpBuf = readIf(tmp)
+  if (tmpBuf) {
+    if (checkBuffer(tmpBuf, true)) {
+      if (mainBuf) {
+        if (mainOk) renameRetry(file, prev)
+        else quarantine(file)
+      }
+      renameRetry(tmp, file)
+      buf = tmpBuf
+      if (mainBuf && !mainOk) result = { state: 'recovered', from: 'tmp' }
+    } else {
+      fs.rmSync(tmp, { force: true })
+    }
+  }
+
+  if (!buf) {
+    if (mainOk) {
+      buf = mainBuf
+    } else {
+      // 2) الملف الحالي تالف أو مفقود: نرجع للملف السابق إن كان سليماً
+      const prevBuf = readIf(prev)
+      if (prevBuf && checkBuffer(prevBuf, true)) {
+        if (mainBuf) quarantine(file)
+        writeDurable(tmp, prevBuf)
+        renameRetry(tmp, file)
+        buf = prevBuf
+        result = { state: 'recovered', from: 'prev' }
+      } else if (!mainBuf && !prevBuf) {
+        result = { state: 'created' } // لا شيء على القرص: أول تشغيل
+      } else {
+        throw new DbCorruptError(file, mainBuf ? 'corrupt' : 'missing')
+      }
+    }
+  }
+
+  const d = buf ? new sql.Database(buf) : new sql.Database()
+  try {
+    d.exec(SCHEMA)
+  } catch (e) {
+    d.close()
+    throw e
+  }
+  db = d
   seedAdmin()
   persist()
+  return result
+}
+
+/** يستبدل قاعدة البيانات بمحتوى معيّن (استرجاع نسخة). الحالة الحالية تبقى كملف سابق، والتالف يُحفظ باسم آخر. */
+export async function installDatabase(file: string, buf: Buffer): Promise<OpenResult> {
+  await ensureSql()
+  if (!checkBuffer(buf, true)) throw new Error('الملف ليس قاعدة بيانات صالحة لهذه المنظومة')
+  if (db) closeDatabase()
+  const cur = readIf(file)
+  fs.rmSync(file + '.tmp', { force: true })
+  writeDurable(file + '.tmp', buf)
+  if (cur) {
+    if (checkBuffer(cur, true)) renameRetry(file, file + '.prev')
+    else quarantine(file)
+  }
+  renameRetry(file + '.tmp', file)
+  return openDatabase(file)
+}
+
+/** يبدأ بقاعدة فارغة بطلب صريح من المستخدم. الملفات التالفة تُحفظ بأسماء أخرى ولا تُحذف. */
+export async function createFreshDatabase(file: string): Promise<OpenResult> {
+  closeQuiet()
+  quarantine(file)
+  quarantine(file + '.prev')
+  fs.rmSync(file + '.tmp', { force: true })
+  return openDatabase(file)
+}
+
+export function isDatabaseOpen(): boolean {
+  return !!db
 }
 
 export function closeDatabase(): void {
-  if (db) {
+  if (!db) return
+  try {
     persist()
-    db.close()
-    db = null
+  } finally {
+    closeQuiet()
   }
 }
 
 export function getDbPath(): string {
   return dbPath
-}
-
-/** يتحقق أن الملف قاعدة SQLite صالحة */
-export async function isValidSqlite(buf: Buffer): Promise<boolean> {
-  try {
-    if (!SQL) {
-      SQL = await initSqlJs({ wasmBinary: fs.readFileSync(locateWasm()) })
-    }
-    const t = new SQL.Database(buf)
-    t.exec('PRAGMA schema_version;')
-    t.close()
-    return true
-  } catch {
-    return false
-  }
 }
 
 export function openTemp(buf: Buffer): Database {
@@ -192,19 +389,32 @@ function conn(): Database {
   return db
 }
 
-/** حفظ ذري لقاعدة البيانات على القرص */
+/** حفظ ذري ومثبّت على القرص، مع الاحتفاظ بالملف السابق */
 export function persist(): void {
   if (!db || !dbPath) return
   const data = db.export()
-  const tmp = dbPath + '.tmp'
-  fs.writeFileSync(tmp, Buffer.from(data))
-  fs.renameSync(tmp, dbPath)
   // export() يعيد ضبط بعض الإعدادات
   db.exec('PRAGMA foreign_keys = ON;')
+  if (!hasSqliteHeader(data)) throw new Error('تعذّر حفظ قاعدة البيانات: المحتوى غير صالح')
+  const tmp = dbPath + '.tmp'
+  writeDurable(tmp, data)
+  if (fs.existsSync(dbPath)) {
+    try {
+      renameRetry(dbPath, dbPath + '.prev')
+    } catch {
+      /* الملف السابق احتياط إضافي؛ فشل تدويره لا يمنع الحفظ */
+    }
+  }
+  renameRetry(tmp, dbPath)
 }
 
 export function exportBuffer(): Buffer {
-  return Buffer.from(conn().export())
+  const c = conn()
+  const data = Buffer.from(c.export())
+  // export() يعيد ضبط بعض الإعدادات
+  c.exec('PRAGMA foreign_keys = ON;')
+  if (!hasSqliteHeader(data)) throw new Error('محتوى قاعدة البيانات غير صالح')
+  return data
 }
 
 export function all<T = Record<string, unknown>>(sql: string, params: Params = []): T[] {

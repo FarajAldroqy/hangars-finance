@@ -11,7 +11,9 @@
     "build": "electron-vite build",
     "start": "node scripts/run.js electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "esbuild tests/logic.test.ts --bundle --platform=node --format=cjs --outfile=out/test/logic.js --external:electron --external:sql.js --external:bcryptjs --external:xlsx --alias:@shared=./src/shared --log-level=warning && node scripts/run.js electron out/test/logic.js",
+    "test": "npm run test:logic && npm run test:recovery",
+    "test:logic": "esbuild tests/logic.test.ts --bundle --platform=node --format=cjs --external:electron --external:sql.js --external:bcryptjs --external:xlsx --alias:@shared=./src/shared --log-level=warning --outfile=out/test/logic.js && node scripts/run.js electron out/test/logic.js",
+    "test:recovery": "esbuild tests/recovery.test.ts --bundle --platform=node --format=cjs --external:electron --external:sql.js --external:bcryptjs --external:xlsx --alias:@shared=./src/shared --log-level=warning --outfile=out/test/recovery.js && node scripts/run.js electron out/test/recovery.js",
     "dist:win": "electron-vite build && electron-builder --win",
     "dist:mac": "electron-vite build && electron-builder --mac"
   },
