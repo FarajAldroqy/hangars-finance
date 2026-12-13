@@ -8,7 +8,7 @@ import * as people from './services/people'
 import { dashboard } from './services/dashboard'
 import { importLegacy, importExcel, dataStats } from './services/importer'
 import { AppError, getUser, requirePerm } from './services/session'
-import { createBackup, listBackups, readBackupFile } from './backup'
+import { createBackup, listBackups, readBackupFile, autoBackup, safetyBackup, backupStatus } from './backup'
 import { loadSettings, saveSettings, backupDir, userDir, logoDataUrl } from './settings'
 import { installDatabase, isAppDatabase, getDbPath } from './db'
 import { checkForUpdates, getUpdateState, installUpdate } from './updater'
@@ -40,6 +40,14 @@ function friendly(err: unknown): string {
   return 'حدث خطأ غير متوقع: ' + m
 }
 
+/** قبل عمليات الحذف الكبيرة: نسخة احتياطية من الحالة الحالية (لا تمنع العملية إن فشلت) */
+function guarded<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
+  return (...args: A) => {
+    safetyBackup((e) => console.error('[safety backup]', e))
+    return fn(...args)
+  }
+}
+
 export function registerIpc(getWindow: () => BrowserWindow | null): void {
   // ---- auth
   handle('auth:login', people.login)
@@ -54,24 +62,24 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   handle('regions:get', property.getRegion)
   handle('regions:create', property.createRegion)
   handle('regions:update', property.updateRegion)
-  handle('regions:delete', property.deleteRegion)
+  handle('regions:delete', guarded(property.deleteRegion))
   handle('stores:list', property.listStores)
   handle('stores:get', property.getStore)
   handle('stores:create', property.createStore)
   handle('stores:update', property.updateStore)
-  handle('stores:delete', property.deleteStore)
+  handle('stores:delete', guarded(property.deleteStore))
   handle('stores:vacant', property.vacantStores)
   handle('tenants:list', property.listTenants)
   handle('tenants:assign', property.assignTenant)
   handle('tenants:update', property.updateTenant)
-  handle('tenants:delete', property.deleteTenant)
+  handle('tenants:delete', guarded(property.deleteTenant))
 
   // ---- payments
   handle('payments:due', payments.getDueMonths)
   handle('payments:months', payments.getMonthStatuses)
   handle('payments:pay', payments.pay)
   handle('payments:list', payments.listPayments)
-  handle('payments:deleteReceipt', payments.deleteReceipt)
+  handle('payments:deleteReceipt', guarded(payments.deleteReceipt))
   handle('payments:update', payments.updatePayment)
 
   // ---- finance
@@ -146,7 +154,16 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     // تغيير المظهر مسموح للجميع؛ باقي الإعدادات للمدير
     const keys = Object.keys(patch)
     if (!(keys.length === 1 && keys[0] === 'theme')) requirePerm('settings', 'edit')
-    return saveSettings(patch)
+    const saved = saveSettings(patch)
+    if ('backup_path' in patch || 'backup_path2' in patch) {
+      // تغيّر مكان النسخ: ننسخ فوراً ليظهر للمستخدم إن كان المجلد يعمل
+      try {
+        autoBackup()
+      } catch (e) {
+        console.error('[backup after settings]', e)
+      }
+    }
+    return saved
   })
   handle('settings:info', () => {
     requirePerm('settings', 'edit')
@@ -170,6 +187,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   handle('backup:create', () => {
     requirePerm('settings', 'edit')
     return createBackup()
+  })
+  handle('backup:status', () => {
+    requirePerm('settings')
+    return backupStatus()
   })
   handle('backup:list', () => {
     requirePerm('settings', 'edit')

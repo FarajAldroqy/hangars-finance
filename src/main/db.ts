@@ -188,6 +188,11 @@ export async function isValidSqlite(buf: Buffer): Promise<boolean> {
   return checkBuffer(buf, false)
 }
 
+/** مثل isAppDatabase لكن متزامن — يتطلب أن تكون القاعدة قد فُتحت مرة (المحرك مهيّأ) */
+export function isAppDatabaseSync(buf: Buffer): boolean {
+  return checkBuffer(buf, true)
+}
+
 /** يتحقق أن الملف قاعدة بيانات سليمة لهذه المنظومة */
 export async function isAppDatabase(buf: Buffer): Promise<boolean> {
   await ensureSql()

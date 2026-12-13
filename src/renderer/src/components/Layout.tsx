@@ -24,7 +24,7 @@ import { api } from '@/lib/api'
 import { ChangePasswordDialog } from './ChangePassword'
 import { toast } from 'sonner'
 import { BRAND } from '@shared/brand'
-import type { UpdateState } from '@shared/types'
+import type { BackupStatus, UpdateState } from '@shared/types'
 
 const NAV: { to: string; label: string; icon: typeof LayoutDashboard; section: Section; group?: string }[] = [
   { to: '/', label: 'الرئيسية', icon: LayoutDashboard, section: 'dashboard' },
@@ -49,6 +49,24 @@ export function Layout() {
     api<boolean>('auth:defaultPassword').then((d) => {
       if (d) toast.warning('أنت تستخدم كلمة المرور الافتراضية للمدير. يُنصح بتغييرها.', { duration: 8000, action: { label: 'تغيير', onClick: () => setPwOpen(true) } })
     }).catch(() => undefined)
+  }, [])
+
+  // تنبيه للمدير إن كان النسخ الاحتياطي متعطلاً أو لا توجد نسخة خارج الجهاز
+  useEffect(() => {
+    if (!can('settings')) return
+    api<BackupStatus>('backup:status')
+      .then((b) => {
+        if (b.level === 'ok') return
+        const show = b.level === 'error' ? toast.error : toast.warning
+        show(b.level === 'error' ? 'مشكلة في النسخ الاحتياطي' : 'لا توجد نسخة احتياطية خارج هذا الجهاز', {
+          id: 'backup-status',
+          description: b.message,
+          duration: b.level === 'error' ? Infinity : 12000,
+          action: { label: 'الإعدادات', onClick: () => nav('/settings') }
+        })
+      })
+      .catch(() => undefined)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // عند جاهزية تحديث جديد: رسالة بزر لإعادة التشغيل والتثبيت

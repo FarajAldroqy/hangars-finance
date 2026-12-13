@@ -4,7 +4,7 @@ import { app, BrowserWindow, dialog, shell, Menu } from 'electron'
 import { startDatabase, type RecoveryProblem, type RecoveryChoice } from './recovery'
 import { registerIpc } from './ipc'
 import { userDir } from './settings'
-import { backupAndClose } from './backup'
+import { backupAndClose, startAutoBackup } from './backup'
 import { initUpdater } from './updater'
 import { BRAND } from '@shared/brand'
 
@@ -134,6 +134,7 @@ app.whenReady().then(async () => {
     app.quit()
     return
   }
+  startAutoBackup(logError)
   registerIpc(() => mainWindow)
   createWindow()
   initUpdater(() => mainWindow)

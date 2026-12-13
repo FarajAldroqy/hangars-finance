@@ -150,6 +150,8 @@ export interface AuditRow {
 
 export interface Settings {
   backup_path: string
+  /** مجلد نسخ إضافي خارج القرص */
+  backup_path2: string
   theme: 'light' | 'dark' | 'system'
   office_name: string
   receipt_title: string
@@ -190,3 +192,15 @@ export type UpdateState =
   | { status: 'downloading'; version: string; percent: number }
   | { status: 'ready'; version: string }
   | { status: 'error'; message: string }
+
+// حالة النسخ الاحتياطي
+export interface BackupStatus {
+  /** ok: كل شيء سليم — advice: لا يوجد مجلد إضافي — error: فشل نسخ */
+  level: 'ok' | 'advice' | 'error'
+  message: string
+  lastAt: string | null
+  count: number
+  dir: string
+  dir2: string | null
+  secondAt: string | null
+}

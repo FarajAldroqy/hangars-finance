@@ -256,6 +256,86 @@ app.whenReady().then(async () => {
     login(); ok(regionNames() === 'قبل', 'installDatabase switches to the given database')
     ok(await db.isValidSqlite(fs.readFileSync(file + '.prev')), 'state before restore is kept as the previous copy')
     db.closeDatabase()
+
+    console.log('— المجلد الإضافي خارج القرص + المفتاح بجانب النسخ + النسخ التلقائي')
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    const bk2 = path.join(root, 'usb', 'bk2')
+    cleanDbFiles(); cleanBackups()
+    saveSettings({ backup_path2: bk2 })
+    await db.openDatabase(file); login(); property.createRegion('خارجي')
+    const oldKey: string = backup.getKey()
+    const b1: string = backup.createBackup()
+    ok(exists(path.join(bk2, path.basename(b1))), 'backup is mirrored to the second folder')
+    ok(fs.readFileSync(path.join(bk2, path.basename(b1))).equals(fs.readFileSync(b1)), 'mirrored copy is identical')
+    ok(exists(path.join(bkDir, 'backup.key')) && exists(path.join(bk2, 'backup.key')), 'key is saved beside the backups in both folders')
+    ok(backup.backupStatus().level === 'ok', `status is ok with a working second folder (${backup.backupStatus().message})`)
+    ok(backup.autoBackup() === null && backup.listBackups().length === 1, 'automatic backup is skipped when nothing changed')
+    property.createRegion('تغيير')
+    await sleep(1100)
+    const b2: string | null = backup.autoBackup()
+    ok(!!b2 && exists(path.join(bk2, path.basename(b2!))), 'automatic backup runs after a change and is mirrored')
+    // المجلد الإضافي غير متاح (فلاشة مفصولة): الأساسي ينجح ويُبلَّغ عن المشكلة
+    fs.writeFileSync(path.join(root, 'afile'), 'x')
+    saveSettings({ backup_path2: path.join(root, 'afile', 'x') })
+    property.createRegion('ثالث')
+    await sleep(1100)
+    let b3 = ''
+    try { b3 = backup.createBackup() } catch { /* must not throw */ }
+    ok(!!b3 && exists(b3), 'backup still succeeds when the second folder is unreachable')
+    ok(backup.backupStatus().level === 'error', 'unreachable second folder is reported to the user')
+    // عادت الفلاشة: تُنسخ إليها النسخ الناقصة
+    saveSettings({ backup_path2: bk2 })
+    backup.autoBackup()
+    ok(exists(path.join(bk2, path.basename(b3))) && backup.backupStatus().level === 'ok', 'second folder catches up on the backups it missed')
+    // بلا مجلد إضافي: نصيحة لا خطأ
+    saveSettings({ backup_path2: '' })
+    backup.autoBackup()
+    ok(backup.backupStatus().level === 'advice', 'no second folder: user is advised to set one')
+    saveSettings({ backup_path2: bk2 })
+    // قبل الحذف الكبير: نسخة من الحالة الحالية
+    property.createRegion('قبل الحذف')
+    await sleep(1100)
+    const before = backup.listBackups().length
+    backup.safetyBackup()
+    ok(backup.listBackups().length === before + 1, 'a safety backup is taken before destructive operations')
+    db.closeDatabase()
+
+    // تعطّل القرص: يبقى المجلد الإضافي وحده
+    cleanBackups()
+    const fromUsb = await backup.latestValidBackup()
+    ok(!!fromUsb && fromUsb.file.startsWith(bk2), 'startup recovery finds backups in the second folder when the main one is gone')
+    // جهاز آخر بمفتاح مختلف: يكفي مجلد النسخ الإضافي وحده
+    const other = path.join(root, 'other-pc')
+    fs.mkdirSync(other, { recursive: true })
+    app.setPath('userData', other)
+    saveSettings({ backup_path: path.join(other, 'bk'), backup_path2: '' })
+    ok(backup.getKey() !== oldKey, 'setup: the other machine has a different key')
+    const usbBuf = await backup.readBackupFile(path.join(bk2, path.basename(b3))).catch(() => null)
+    ok(!!usbBuf && (await db.isAppDatabase(usbBuf)), 'a backup from the second folder opens on another machine using the key beside it')
+    app.setPath('userData', root)
+    saveSettings({ backup_path: bkDir, backup_path2: bk2 })
+    // ضياع ملف المفتاح: يُسترجع من النسخة المحفوظة بجانب النسخ
+    fs.rmSync(path.join(root, 'backup.key'), { force: true })
+    ok(backup.getKey() === oldKey, 'a lost key file is recovered from the copy beside the backups')
+    fs.writeFileSync(path.join(root, 'backup.key'), '\u0000\u0000\u0000\u0000')
+    ok(backup.getKey() === oldKey, 'a corrupt key file is replaced from the copy beside the backups')
+
+    console.log('— الاحتفاظ الشهري')
+    saveSettings({ backup_path2: '' })
+    cleanDbFiles(); cleanBackups()
+    await db.openDatabase(file); login()
+    for (let m = 0; m < 14; m++) {
+      const d0 = new Date(2026, 10 - m, 1)
+      for (const day of [3, 9, 15, 21, 27]) backupAs(`${d0.getFullYear()}${p2(d0.getMonth() + 1)}${p2(day)}_120000`)
+    }
+    property.createRegion('شهري')
+    backup.createBackup()
+    const mnames: string[] = backup.listBackups().map((b: { name: string }) => b.name)
+    const monthsKept = [...new Set(mnames.map((n) => n.slice(7, 13)))].sort().reverse()
+    ok(monthsKept.length === 12, `keeps backups for 12 months (months kept: ${monthsKept.length})`)
+    ok(!mnames.some((n) => n.startsWith('backup_202510')), 'months older than the window are pruned')
+    ok(mnames.filter((n) => n.startsWith('backup_202603')).join() === 'backup_20260327_120000.enc', 'an older month keeps exactly its newest backup')
+    db.closeDatabase()
   } else {
     console.log('  (الكود الحالي بلا وحدة الاسترجاع — اختبارات الاسترجاع متخطّاة)')
   }

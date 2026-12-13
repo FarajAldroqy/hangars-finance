@@ -14,6 +14,7 @@ export function defaultBackupDir(): string {
 
 const DEFAULTS: Settings = {
   backup_path: '',
+  backup_path2: '',
   theme: 'light',
   office_name: BRAND.officeName,
   receipt_title: 'أمر دفع',
@@ -59,6 +60,12 @@ export function saveSettings(patch: Partial<Settings>): Settings {
 export function backupDir(): string {
   const s = loadSettings()
   return s.backup_path && s.backup_path.trim() ? s.backup_path : defaultBackupDir()
+}
+
+/** مجلد نسخ إضافي خارج القرص (فلاشة/قرص آخر/مجلد سحابي)، أو null إن لم يُحدَّد */
+export function backupDir2(): string | null {
+  const p = (loadSettings().backup_path2 || '').trim()
+  return p || null
 }
 
 export function logoPath(): string {

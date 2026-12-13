@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/auth'
 import { api, tryApi } from '@/lib/api'
 import { useApi } from '@/lib/hooks'
 import { Card, clsx, confirm, Field, Input, Modal, NumberInput, PageHeader, Segmented, Select, Spinner } from '@/components/ui'
-import type { BackupFile, Settings, UpdateState } from '@shared/types'
+import type { BackupFile, BackupStatus, Settings, UpdateState } from '@shared/types'
 
 interface Info {
   db: string
@@ -20,6 +20,7 @@ export default function SettingsPage() {
   const [s, setS] = useState<Settings | null>(settings)
   const [logo, setLogo] = useState('')
   const { data: info, reload: reloadInfo } = useApi<Info>('settings:info', [])
+  const { data: bk, reload: reloadBk } = useApi<BackupStatus>('backup:status', [])
   const [restoreOpen, setRestoreOpen] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
 
@@ -36,6 +37,7 @@ export default function SettingsPage() {
     if ((await tryApi('settings:save', rest)) !== undefined) {
       await refreshSettings()
       reloadInfo()
+      reloadBk()
       toast.success('تم حفظ الإعدادات')
     }
   }
@@ -44,6 +46,7 @@ export default function SettingsPage() {
     setBusy('backup')
     const p = await tryApi<string>('backup:create')
     setBusy(null)
+    reloadBk()
     if (p) toast.success(`تم إنشاء نسخة احتياطية مشفّرة`, { description: p })
   }
 
@@ -115,10 +118,28 @@ export default function SettingsPage() {
           </Card>
 
           <Card title={<span className="flex items-center gap-2"><DatabaseBackup className="h-4 w-4 text-brand-500" /> النسخ الاحتياطي</span>} bodyClass="p-5 space-y-4">
-            <Field label="مجلد النسخ الاحتياطية" hint="تُنشأ نسخة مشفّرة تلقائياً عند كل إغلاق للبرنامج">
+            {bk && (
+              <div className={clsx('rounded-xl border p-3 text-sm', bk.level === 'error' ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300' : bk.level === 'advice' ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300' : 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300')}>
+                <div className="font-bold">
+                  {bk.level === 'error' ? 'تنبيه: مشكلة في النسخ الاحتياطي' : bk.level === 'advice' ? 'النسخ الاحتياطي يعمل على هذا الجهاز فقط' : 'النسخ الاحتياطي يعمل في المكانين'}
+                </div>
+                {bk.message && <div className="mt-1">{bk.message}</div>}
+                <div className="mt-1 text-xs opacity-80">
+                  آخر نسخة: {bk.lastAt ? fmtWhen(bk.lastAt) : 'لم تُؤخذ بعد'} • عدد النسخ المحفوظة: {bk.count}
+                  {bk.dir2 && <> • آخر نسخ للمجلد الإضافي: {bk.secondAt ? fmtWhen(bk.secondAt) : 'لم ينجح بعد'}</>}
+                </div>
+              </div>
+            )}
+            <Field label="مجلد النسخ الاحتياطية" hint="نسخة مشفّرة تلقائياً عند الإغلاق وكل 20 دقيقة أثناء العمل. يُحتفظ بآخر النسخ ونسخة لكل يوم (30 يوماً) ولكل شهر (12 شهراً).">
               <div className="flex gap-2">
                 <Input value={s.backup_path} placeholder={info?.backups} onChange={(e) => set('backup_path', e.target.value)} dir="ltr" className="text-right" />
                 <button className="btn btn-outline btn-icon h-10 w-10 shrink-0" onClick={async () => { const d = await tryApi<string | null>('settings:pickFolder'); if (d) set('backup_path', d) }}><FolderOpen className="h-4 w-4" /></button>
+              </div>
+            </Field>
+            <Field label="مجلد نسخ إضافي (خارج هذا القرص)" hint="فلاشة تبقى موصولة، قرص آخر، أو مجلد OneDrive / Google Drive. تُنسخ إليه كل نسخة تلقائياً مع مفتاحها، فيكفي وحده لاسترجاع البيانات على أي جهاز.">
+              <div className="flex gap-2">
+                <Input value={s.backup_path2 || ''} placeholder="غير محدّد" onChange={(e) => set('backup_path2', e.target.value)} dir="ltr" className="text-right" />
+                <button className="btn btn-outline btn-icon h-10 w-10 shrink-0" onClick={async () => { const d = await tryApi<string | null>('settings:pickFolder'); if (d) set('backup_path2', d) }}><FolderOpen className="h-4 w-4" /></button>
               </div>
             </Field>
             <Field label="عدد النسخ المحفوظة">
@@ -161,6 +182,12 @@ export default function SettingsPage() {
       <RestoreDialog open={restoreOpen} onClose={() => setRestoreOpen(false)} onRestored={logout} />
     </div>
   )
+}
+
+function fmtWhen(iso: string): string {
+  const d = new Date(iso)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
 function Row({ k, v, mono }: { k: string; v: string; mono?: boolean }) {
