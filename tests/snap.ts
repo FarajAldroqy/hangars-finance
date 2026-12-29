@@ -10,7 +10,13 @@ app.setPath('userData', tmp)
 app.setPath('documents', tmp)
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-app.whenReady().then(async () => {
+app.whenReady().then(run).catch((e) => {
+  // دون هذا يبقى السكربت معلّقاً بلا نهاية عند أي خطأ
+  console.error(e)
+  app.exit(1)
+})
+
+async function run(): Promise<void> {
   const db = await import('../src/main/db')
   const { registerIpc } = await import('../src/main/ipc')
   const people = await import('../src/main/services/people')
@@ -30,8 +36,10 @@ app.whenReady().then(async () => {
     const due = payments.getDueMonths(s.id).filter((d) => !d.is_future)
     if (due.length && n++ % 3 !== 0) payments.pay({ store_id: s.id, note: '', items: due.slice(0, 1 + (n % 2)).map((d) => ({ year: d.year, month: d.month, amount: d.rent, penalty: 0 })) })
   }
-  finance.addDaily('income', 250, 1, 'رسوم نظافة')
-  finance.addDaily('expense', 75, 1, 'صيانة إنارة')
+  // منطقة موجودة فعلاً (أو بلا منطقة إن كانت القاعدة فارغة): قيود المفاتيح الأجنبية مفعّلة الآن
+  const regionId = property.regionOptions()[0]?.id ?? null
+  finance.addDaily('income', 250, regionId, 'رسوم نظافة')
+  finance.addDaily('expense', 75, regionId, 'صيانة إنارة')
   people.addEmployee({ full_name: 'سارة محمد', username: 'sara', password: '1234', role: 'supervisor', salary: 1200 })
   people.logout()
 
@@ -85,7 +93,7 @@ app.whenReady().then(async () => {
   await shot('14-stores-dark')
 
   // معاينة الإيصال
-  const rn = payments.listPayments.length >= 0 ? (await js(`window.api.invoke('payments:list',{}).then(r=>r.data[0]?.receipt_number)`)) : null
+  const rn = payments.listPayments.length >= 0 ? (await js(`window.api.invoke('payments:list',{}).then(r=>r.data.rows[0]?.receipt_number)`)) : null
   if (rn) {
     const { receiptHtml } = await import('../src/main/print')
     people.login('admin', 'admin123')
@@ -96,6 +104,6 @@ app.whenReady().then(async () => {
     await wait(800)
     fs.writeFileSync(path.join(out, '15-receipt.png'), (await pw.webContents.capturePage()).toPNG())
   }
-  db.closeDatabase()
+  await db.closeDatabase()
   app.exit(0)
-})
+}

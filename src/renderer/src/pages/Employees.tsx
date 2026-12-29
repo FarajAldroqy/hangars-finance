@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { UserCog, Plus, Pencil, Trash2, Banknote, History, Printer } from 'lucide-react'
 import { toast } from 'sonner'
-import { useApi, currentYm } from '@/lib/hooks'
+import { useApi, useBusy, currentYm } from '@/lib/hooks'
 import { useAuth } from '@/lib/auth'
 import { tryApi } from '@/lib/api'
 import { printTable } from '@/lib/print'
@@ -45,7 +45,7 @@ export default function Employees() {
   }
 
   return (
-    <div className="fade-in">
+    <div>
       <PageHeader
         icon={<UserCog className="h-5 w-5" />}
         title="الموظفون والمستخدمون"
@@ -57,7 +57,7 @@ export default function Employees() {
           </>
         }
       />
-      <div className="card">
+      <div className="card card-table">
         {loading && !data ? (
           <Loading />
         ) : !data?.length ? (
@@ -73,7 +73,7 @@ export default function Employees() {
                   <tr key={e.id} className={clsx(!e.is_active && 'opacity-60')}>
                     <td>
                       <div className="flex items-center gap-3">
-                        <div className="grid h-9 w-9 place-items-center rounded-full bg-gradient-to-br from-brand-500 to-indigo-600 text-sm font-bold text-white">{e.full_name.charAt(0)}</div>
+                        <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-600 text-sm font-bold text-white">{e.full_name.charAt(0)}</div>
                         <div className="font-semibold">{e.full_name} {e.id === user?.id && <span className="text-xs text-slate-400">(أنت)</span>}</div>
                       </div>
                     </td>
@@ -113,17 +113,19 @@ function EmployeeForm({ open, emp, onClose, onSaved }: { open: boolean; emp?: Em
     if (open) setF(emp ? { full_name: emp.full_name, username: emp.username, password: '', role: emp.role, salary: String(emp.salary), is_active: !!emp.is_active } : { full_name: '', username: '', password: '', role: 'staff', salary: '0', is_active: true })
   }, [open, emp])
 
-  const save = async () => {
-    const payload = { ...f, salary: Number(f.salary) || 0 }
-    const ok = emp ? await tryApi('employees:update', emp.id, payload) : await tryApi('employees:add', payload)
-    if (ok === undefined) return
-    toast.success(emp ? 'تم حفظ التعديلات' : 'تمت إضافة الموظف')
-    onSaved()
-    onClose()
-  }
+  const [busy, runBusy] = useBusy()
+  const save = () =>
+    runBusy(async () => {
+      const payload = { ...f, salary: Number(f.salary) || 0 }
+      const ok = emp ? await tryApi('employees:update', emp.id, payload) : await tryApi('employees:add', payload)
+      if (ok === undefined) return
+      toast.success(emp ? 'تم حفظ التعديلات' : 'تمت إضافة الموظف')
+      onSaved()
+      onClose()
+    })
 
   return (
-    <Modal open={open} onClose={onClose} icon={<UserCog className="h-5 w-5" />} title={emp ? `تعديل ${emp.full_name}` : 'موظف جديد'} footer={<><button className="btn btn-soft" onClick={onClose}>إلغاء</button><button className="btn btn-primary" onClick={save}>حفظ</button></>}>
+    <Modal open={open} onClose={onClose} icon={<UserCog className="h-5 w-5" />} title={emp ? `تعديل ${emp.full_name}` : 'موظف جديد'} footer={<><button className="btn btn-soft" onClick={onClose}>إلغاء</button><button className="btn btn-primary" disabled={busy} onClick={save}>حفظ</button></>}>
       <div className="grid grid-cols-2 gap-4">
         <Field label="الاسم الكامل" className="col-span-2"><Input autoFocus value={f.full_name} onChange={(e) => setF({ ...f, full_name: e.target.value })} /></Field>
         <Field label="اسم المستخدم (للدخول)"><Input dir="ltr" className="text-right" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} /></Field>
@@ -156,15 +158,17 @@ function PaySalary({ emp, onClose }: { emp: Employee | null; onClose: () => void
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [emp])
-  const pay = async () => {
-    if (!emp) return
-    if ((await tryApi('employees:paySalary', emp.id, year, month, Number(amount))) !== undefined) {
-      toast.success(`تم دفع راتب ${AR_MONTHS[month]} وخصمه من الخزينة`)
-      onClose()
-    }
-  }
+  const [busy, runBusy] = useBusy()
+  const pay = () =>
+    runBusy(async () => {
+      if (!emp) return
+      if ((await tryApi('employees:paySalary', emp.id, year, month, Number(amount))) !== undefined) {
+        toast.success(`تم دفع راتب ${AR_MONTHS[month]} وخصمه من الخزينة`)
+        onClose()
+      }
+    })
   return (
-    <Modal open={!!emp} onClose={onClose} size="sm" icon={<Banknote className="h-5 w-5" />} title={`دفع راتب — ${emp?.full_name}`} footer={<><button className="btn btn-soft" onClick={onClose}>إلغاء</button><button className="btn btn-success" disabled={!(Number(amount) > 0)} onClick={pay}>دفع وخصم من الخزينة</button></>}>
+    <Modal open={!!emp} onClose={onClose} size="sm" icon={<Banknote className="h-5 w-5" />} title={`دفع راتب — ${emp?.full_name}`} footer={<><button className="btn btn-soft" onClick={onClose}>إلغاء</button><button className="btn btn-success" disabled={busy || !(Number(amount) > 0)} onClick={pay}>دفع وخصم من الخزينة</button></>}>
       <div className="grid grid-cols-2 gap-4">
         <Field label="الشهر"><MonthSelect value={month} onChange={(m) => setMonth(m || now.month)} className="w-full" /></Field>
         <Field label="السنة"><YearSelect value={year} onChange={(y) => setYear(y || now.year)} className="w-full" /></Field>
@@ -187,7 +191,7 @@ function SalaryHistory({ emp, onClose }: { emp: Employee | null; onClose: () => 
   return (
     <Modal open={!!emp} onClose={onClose} icon={<History className="h-5 w-5" />} title={`سجل رواتب ${emp?.full_name}`}>
       {!data ? <Loading /> : !data.length ? <Empty title="لم تُدفع رواتب بعد" /> : (
-        <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800">
           <table className="tbl">
             <thead><tr><th>الشهر</th><th>المبلغ</th><th>المصدر</th><th>تاريخ الدفع</th><th className="w-10"></th></tr></thead>
             <tbody>

@@ -57,6 +57,30 @@ ${body}
 </body></html>`
 }
 
+function printDir(): string {
+  return path.join(app.getPath('temp'), 'hangars-print')
+}
+
+/** يحذف ملفات معاينة بقيت من تشغيل سابق (تعطّل أو إغلاق مفاجئ) */
+export function cleanPrintTemp(): void {
+  try {
+    const dir = printDir()
+    for (const f of fs.readdirSync(dir)) if (/^print_.*\.html$/.test(f)) fs.rmSync(path.join(dir, f), { force: true })
+  } catch {
+    /* المجلد غير موجود */
+  }
+}
+
+// كل نافذة معاينة عملية مستقلة تستهلك ذاكرة؛ نُبقي عدداً محدوداً ونغلق الأقدم تلقائياً
+const MAX_PRINT_WINDOWS = 3
+const printWindows: BrowserWindow[] = []
+let printSeq = 0
+
+export function closePrintWindows(): void {
+  for (const w of [...printWindows]) if (!w.isDestroyed()) w.destroy()
+  printWindows.length = 0
+}
+
 export interface PrintOptions {
   pageSize: 'A4' | 'A5'
   landscape: boolean
@@ -66,27 +90,43 @@ export interface PrintOptions {
  *  عند تمرير printOpts تُفتح نافذة الطباعة من التطبيق نفسه بمقاس الورق والاتجاه المحدّدين مسبقاً،
  *  لأن نافذة الطباعة في النظام تتجاهل مقاس @page وتعود لمقاس الورق الافتراضي (A4 طولي). */
 export async function openPrintWindow(html: string, title: string, autoPrint = false, printOpts?: PrintOptions): Promise<void> {
-  const dir = path.join(app.getPath('temp'), 'rental-print')
-  fs.mkdirSync(dir, { recursive: true })
-  const file = path.join(dir, `print_${Date.now()}.html`)
+  const dir = printDir()
+  await fs.promises.mkdir(dir, { recursive: true })
+  const file = path.join(dir, `print_${Date.now()}_${++printSeq}.html`)
   let out = html
   if (printOpts) out = out.replace('onclick="window.print()"', `onclick="location.hash='p'+Date.now()"`)
   else if (autoPrint) out = out.replace('</body>', '<script>setTimeout(()=>window.print(),400)</script></body>')
-  fs.writeFileSync(file, out, 'utf-8')
+  await fs.promises.writeFile(file, out, 'utf-8')
+  while (printWindows.length >= MAX_PRINT_WINDOWS) {
+    const oldest = printWindows.shift()
+    if (oldest && !oldest.isDestroyed()) oldest.destroy()
+  }
   const win = new BrowserWindow({
     width: 1050,
     height: 820,
     title,
     autoHideMenuBar: true,
-    webPreferences: { sandbox: true, contextIsolation: true }
+    backgroundColor: '#eef1f5',
+    webPreferences: { sandbox: true, contextIsolation: true, spellcheck: false }
   })
   const doPrint = (): void => {
-    if (win.isDestroyed()) return
-    win.webContents.print({ silent: false, printBackground: true, pageSize: printOpts!.pageSize, landscape: printOpts!.landscape })
+    if (win.isDestroyed() || !printOpts) return
+    win.webContents.print({ silent: false, printBackground: true, pageSize: printOpts.pageSize, landscape: printOpts.landscape })
   }
   if (printOpts) win.webContents.on('did-navigate-in-page', (_e, url) => { if (/#p\d+$/.test(url)) doPrint() })
-  await win.loadFile(file)
-  win.on('closed', () => fs.promises.unlink(file).catch(() => undefined))
+  printWindows.push(win)
+  win.on('closed', () => {
+    const i = printWindows.indexOf(win)
+    if (i >= 0) printWindows.splice(i, 1)
+    fs.promises.unlink(file).catch(() => undefined)
+  })
+  try {
+    await win.loadFile(file)
+  } catch (e) {
+    // أُغلقت النافذة قبل اكتمال التحميل — ليس خطأً
+    if (!win.isDestroyed()) throw e
+    return
+  }
   if (printOpts && autoPrint) setTimeout(doPrint, 400)
 }
 
@@ -183,6 +223,10 @@ export interface TableReport {
   footer?: (string | number)[]
   landscape?: boolean
   rowClasses?: string[][]
+  /** تنبيه يظهر أعلى التقرير (مثلاً: التقرير مقتطع) */
+  note?: string
+  /** العدد الكلي للسجلات إن اختلف عن عدد الصفوف المعروضة */
+  count?: number
 }
 
 export function tableHtml(r: TableReport): string {
@@ -196,10 +240,13 @@ export function tableHtml(r: TableReport): string {
     .map((row, i) => `<tr>${row.map((c, j) => `<td class="${r.rowClasses?.[i]?.[j] || ''}">${esc(c)}</td>`).join('')}</tr>`)
     .join('')
   const foot = r.footer ? `<tfoot><tr>${r.footer.map((c) => `<td>${esc(c)}</td>`).join('')}</tr></tfoot>` : ''
+  const note = r.note
+    ? `<div style="margin:0 0 12px;padding:8px 12px;border:1px solid #f59e0b;background:#fffbeb;color:#92400e;border-radius:8px;font-size:13px;font-weight:700;text-align:center">${esc(r.note)}</div>`
+    : ''
   return page(
     r.title,
-    `<div class="sheet">${head}<table><thead><tr>${r.headers.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${body || `<tr><td colspan="${r.headers.length}">لا توجد بيانات</td></tr>`}</tbody>${foot}</table>
-    <div style="margin-top:14px;font-size:12px;color:#6b7280">عدد السجلات: ${r.rows.length}</div></div>`,
+    `<div class="sheet">${head}${note}<table><thead><tr>${r.headers.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${body || `<tr><td colspan="${r.headers.length}">لا توجد بيانات</td></tr>`}</tbody>${foot}</table>
+    <div style="margin-top:14px;font-size:12px;color:#6b7280">عدد السجلات: ${r.count ?? r.rows.length}</div></div>`,
     { size: r.landscape ? 'A4 landscape' : 'A4' }
   )
 }

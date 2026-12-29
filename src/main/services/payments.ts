@@ -2,7 +2,9 @@ import { all, get, run, scalar, tx, nowStamp } from '../db'
 import { AppError, requirePerm } from './session'
 import { dueMonths, nowYm, parseDate, ym, ymMonth, ymYear } from './rules'
 import { statusInput } from './property'
-import type { DueMonth, MonthStatus, Payment, PayRequest } from '@shared/types'
+import { escapeLike, pageArgs, periodRange, REPORT_MAX_ROWS } from './period'
+import { normalizeArabic, toLatinDigits } from '@shared/format'
+import type { DueMonth, MonthStatus, Paged, Payment, PaymentFilter, PaymentsSummary, PayRequest } from '@shared/types'
 
 interface StoreTenant {
   store_id: number
@@ -81,9 +83,10 @@ export function getMonthStatuses(storeId: number): MonthStatus[] {
 function nextReceiptNumber(): string {
   const d = new Date()
   const prefix = `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/`
+  // نطاق على الفهرس الفريد: كل ما يبدأ بـ "YYYY/MM/" يقع بين البادئة و"YYYY/MM0" (المحرف التالي لـ "/")
   const last = scalar<number | null>(
-    `SELECT MAX(CAST(SUBSTR(receipt_number, 9) AS INTEGER)) FROM receipts WHERE receipt_number LIKE ?`,
-    [prefix + '%']
+    `SELECT MAX(CAST(SUBSTR(receipt_number, 9) AS INTEGER)) FROM receipts WHERE receipt_number >= ? AND receipt_number < ?`,
+    [prefix, prefix.slice(0, -1) + '0']
   )
   return prefix + String((last || 0) + 1).padStart(4, '0')
 }
@@ -140,16 +143,10 @@ const PAYMENT_SELECT = `
   LEFT JOIN tenants t ON t.id = p.tenant_id
   LEFT JOIN regions r ON r.id = s.region_id`
 
-export interface PaymentFilter {
-  year?: number | null
-  month?: number | null
-  region_id?: number | null
-  store_id?: number | null
-  by?: 'rent' | 'paid' // عن شهر الإيجار أو حسب تاريخ الدفع
-}
+export type { PaymentFilter }
 
-export function listPayments(f: PaymentFilter): Payment[] {
-  requirePerm('payments')
+/** شرط WHERE مشترك بين القائمة والمجاميع والتقرير (على جدول payments باسم p) */
+function paymentWhere(f: PaymentFilter): { sql: string; params: (string | number)[] } {
   const where: string[] = []
   const params: (string | number)[] = []
   if (f.store_id) {
@@ -162,12 +159,9 @@ export function listPayments(f: PaymentFilter): Payment[] {
   }
   if (f.year) {
     if (f.by === 'paid') {
-      where.push(`SUBSTR(p.created_at, 1, 4) = ?`)
-      params.push(String(f.year))
-      if (f.month) {
-        where.push(`SUBSTR(p.created_at, 6, 2) = ?`)
-        params.push(String(f.month).padStart(2, '0'))
-      }
+      const [from, to] = periodRange(f.year, f.month)
+      where.push('p.created_at >= ? AND p.created_at < ?')
+      params.push(from, to)
     } else {
       where.push('p.year = ?')
       params.push(f.year)
@@ -177,8 +171,57 @@ export function listPayments(f: PaymentFilter): Payment[] {
       }
     }
   }
-  const sql = `${PAYMENT_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY p.created_at DESC, p.id DESC LIMIT 5000`
-  return all<Payment>(sql, params)
+  const q = (f.q || '').trim()
+  const nq = normalizeArabic(q)
+  // نص بحث يتكوّن من تشكيل أو مسافات فقط = لا بحث (كما كان في الواجهة)
+  if (q && nq) {
+    // البحث العربي (توحيد الهمزات والتاء المربوطة والأرقام) يُطبَّق على جدولي المستأجرين والمتاجر
+    // الصغيرين، ثم تُفلتر الدفعات بالمعرّفات — لا تُفحص عشرات آلاف الدفعات نصياً.
+    const tenantIds = all<{ id: number; full_name: string }>('SELECT id, full_name FROM tenants')
+      .filter((t) => normalizeArabic(t.full_name).includes(nq))
+      .map((t) => Number(t.id))
+    const storeIds = all<{ id: number; code: string }>('SELECT id, code FROM stores')
+      .filter((t) => normalizeArabic(t.code).includes(nq))
+      .map((t) => Number(t.id))
+    const parts = [`p.receipt_number LIKE ? ESCAPE '\\'`]
+    params.push(`%${escapeLike(toLatinDigits(q))}%`)
+    if (tenantIds.length) parts.push(`p.tenant_id IN (${tenantIds.join(',')})`)
+    if (storeIds.length) parts.push(`p.store_id IN (${storeIds.join(',')})`)
+    where.push(`(${parts.join(' OR ')})`)
+  }
+  return { sql: where.length ? 'WHERE ' + where.join(' AND ') : '', params }
+}
+
+const PAYMENT_FROM = `FROM payments p JOIN stores s ON s.id = p.store_id`
+const PAYMENT_ORDER = `ORDER BY p.created_at DESC, p.id DESC`
+
+/** صفحة واحدة من المدفوعات (الأحدث أولاً) مع العدد الكلي المطابق للفلتر */
+export function listPayments(f: PaymentFilter = {}, page = 1, pageSize?: number): Paged<Payment> {
+  requirePerm('payments')
+  const w = paymentWhere(f || {})
+  const total = Number(scalar(`SELECT COUNT(*) ${PAYMENT_FROM} ${w.sql}`, w.params)) || 0
+  const pg = pageArgs(page, pageSize, total)
+  const rows = all<Payment>(`${PAYMENT_SELECT} ${w.sql} ${PAYMENT_ORDER} LIMIT ? OFFSET ?`, [...w.params, pg.size, pg.offset])
+  return { rows, total, page: pg.page }
+}
+
+/** مجاميع كل المدفوعات المطابقة للفلتر (وليس الصفحة المعروضة فقط) */
+export function paymentsSummary(f: PaymentFilter = {}): PaymentsSummary {
+  requirePerm('payments')
+  const w = paymentWhere(f || {})
+  const r = get<PaymentsSummary>(
+    `SELECT COUNT(*) AS total, COALESCE(SUM(p.amount), 0) AS sum, COUNT(DISTINCT p.receipt_number) AS receipts ${PAYMENT_FROM} ${w.sql}`,
+    w.params
+  )
+  return { total: Number(r?.total) || 0, sum: Number(r?.sum) || 0, receipts: Number(r?.receipts) || 0 }
+}
+
+/** بيانات تقرير الطباعة: كل الصفوف المطابقة حتى حدّ أقصى، والمجاميع دائماً عن الكل */
+export function paymentsReport(f: PaymentFilter = {}): { rows: Payment[]; summary: PaymentsSummary; truncated: boolean } {
+  const summary = paymentsSummary(f)
+  const w = paymentWhere(f || {})
+  const rows = all<Payment>(`${PAYMENT_SELECT} ${w.sql} ${PAYMENT_ORDER} LIMIT ?`, [...w.params, REPORT_MAX_ROWS])
+  return { rows, summary, truncated: summary.total > rows.length }
 }
 
 export function receiptDetails(receiptNumber: string) {
@@ -267,6 +310,9 @@ export function yearlyGrid(regionId: number, year: number) {
     `SELECT store_id, tenant_id, month FROM payments WHERE year = ? AND store_id IN (SELECT id FROM stores WHERE region_id = ?)`,
     [year, regionId]
   )
+  // مجموعة للبحث الفوري بدل مسح كل دفعات السنة لكل خانة (كان: متاجر × 12 × دفعات)
+  const paid = new Set(pays.map((p) => `${p.store_id}:${p.tenant_id}:${p.month}`))
+  const collator = new Intl.Collator('ar', { numeric: true })
   return stores
     .map((s) => {
       const start = parseDate(s.contract_start)
@@ -274,9 +320,9 @@ export function yearlyGrid(regionId: number, year: number) {
       const months = Array.from({ length: 12 }, (_, i) => {
         const idx = ym(year, i + 1)
         if (s.tenant_id == null || startIdx == null || idx < startIdx) return 'none'
-        return pays.some((p) => p.store_id === s.id && p.tenant_id === s.tenant_id && p.month === i + 1) ? 'paid' : 'unpaid'
+        return paid.has(`${s.id}:${s.tenant_id}:${i + 1}`) ? 'paid' : 'unpaid'
       })
       return { code: s.code, tenant_name: s.tenant_name, rent_amount: s.rent_amount, months }
     })
-    .sort((a, b) => a.code.localeCompare(b.code, 'ar', { numeric: true }))
+    .sort((a, b) => collator.compare(a.code, b.code))
 }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Store, UserPlus, CreditCard, History, Printer, Trash2, Pencil, Check, AlertTriangle, CalendarClock } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, tryApi } from '@/lib/api'
-import { useApi } from '@/lib/hooks'
+import { useApi, useBusy } from '@/lib/hooks'
 import { useAuth } from '@/lib/auth'
 import { printReceipt } from '@/lib/print'
 import { clsx, confirm, Empty, Field, Input, Loading, Modal, NumberInput, Select, Toggle } from './ui'
@@ -26,6 +26,7 @@ export function StoreDialog({
   const [code, setCode] = useState('')
   const [rent, setRent] = useState('')
   const [keepOpen, setKeepOpen] = useState(false)
+  const [busy, runBusy] = useBusy()
 
   useEffect(() => {
     if (open) {
@@ -35,18 +36,21 @@ export function StoreDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, store])
 
-  const save = async () => {
-    const r = Number(rent)
-    const ok = store ? await tryApi('stores:update', store.id, code, r) : await tryApi('stores:create', regionId, code, r)
-    if (ok === undefined) return
-    toast.success(store ? 'تم تعديل المظلة' : `تمت إضافة المظلة ${toLatinDigits(code)}`)
-    onSaved()
-    if (!store && keepOpen) {
-      // إضافة متتالية: نقترح الرقم التالي ونُبقي الإيجار
-      const n = parseInt(toLatinDigits(code), 10)
-      setCode(isNaN(n) ? '' : String(n + 1))
-    } else onClose()
-  }
+  // runBusy: نقرة مزدوجة أو ضغط مطوّل على Enter لا يحفظ مرتين
+  const save = () =>
+    runBusy(async () => {
+      if (!code.trim() || rent === '') return
+      const r = Number(rent)
+      const ok = store ? await tryApi('stores:update', store.id, code, r) : await tryApi('stores:create', regionId, code, r)
+      if (ok === undefined) return
+      toast.success(store ? 'تم تعديل المظلة' : `تمت إضافة المظلة ${toLatinDigits(code)}`)
+      onSaved()
+      if (!store && keepOpen) {
+        // إضافة متتالية: نقترح الرقم التالي ونُبقي الإيجار
+        const n = parseInt(toLatinDigits(code), 10)
+        setCode(isNaN(n) ? '' : String(n + 1))
+      } else onClose()
+    })
 
   return (
     <Modal
@@ -59,7 +63,7 @@ export function StoreDialog({
         <>
           {!store && <div className="me-auto"><Toggle checked={keepOpen} onChange={setKeepOpen} label={<span className="text-xs text-slate-500">إضافة متتالية</span>} /></div>}
           <button className="btn btn-soft" onClick={onClose}>إلغاء</button>
-          <button className="btn btn-primary" disabled={!code.trim() || rent === ''} onClick={save}>حفظ</button>
+          <button className="btn btn-primary" disabled={busy || !code.trim() || rent === ''} onClick={save}>حفظ</button>
         </>
       }
     >
@@ -68,7 +72,7 @@ export function StoreDialog({
           <Input autoFocus value={code} onChange={(e) => setCode(e.target.value)} />
         </Field>
         <Field label="قيمة الإيجار الشهري">
-          <NumberInput value={rent} onChange={setRent} onKeyDown={(e) => e.key === 'Enter' && save()} />
+          <NumberInput value={rent} onChange={setRent} onKeyDown={(e) => e.key === 'Enter' && !e.repeat && save()} />
         </Field>
       </div>
     </Modal>
@@ -100,6 +104,7 @@ export function TenantDialog({
   const [f, setF] = useState({ full_name: '', phone: '', email: '', type: 'صاحب عقد', start_date: monthStart(0) })
   const [startMode, setStartMode] = useState<'this' | 'next' | 'custom'>('this')
   const [pickStore, setPickStore] = useState<number | null>(null)
+  const [busy, runBusy] = useBusy()
   const needStore = !tenant && !storeId
   const { data: vacant } = useApi<{ id: number; code: string; region_name: string }[]>('stores:vacant', [null], open && needStore)
 
@@ -118,15 +123,16 @@ export function TenantDialog({
   const start = startMode === 'this' ? monthStart(0) : startMode === 'next' ? monthStart(1) : f.start_date
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value })
 
-  const save = async () => {
-    const payload = { ...f, start_date: start }
-    const sid = storeId ?? pickStore
-    const ok = tenant ? await tryApi('tenants:update', tenant.id, payload) : await tryApi('tenants:assign', sid, payload)
-    if (ok === undefined) return
-    toast.success(tenant ? 'تم تحديث بيانات المستأجر' : `تم تعيين المستأجر — بداية العقد ${start.slice(0, 7)}`)
-    onSaved()
-    onClose()
-  }
+  const save = () =>
+    runBusy(async () => {
+      const payload = { ...f, start_date: start }
+      const sid = storeId ?? pickStore
+      const ok = tenant ? await tryApi('tenants:update', tenant.id, payload) : await tryApi('tenants:assign', sid, payload)
+      if (ok === undefined) return
+      toast.success(tenant ? 'تم تحديث بيانات المستأجر' : `تم تعيين المستأجر — بداية العقد ${start.slice(0, 7)}`)
+      onSaved()
+      onClose()
+    })
 
   return (
     <Modal
@@ -137,7 +143,7 @@ export function TenantDialog({
       footer={
         <>
           <button className="btn btn-soft" onClick={onClose}>إلغاء</button>
-          <button className="btn btn-primary" disabled={!f.full_name.trim() || (needStore && !pickStore)} onClick={save}>حفظ</button>
+          <button className="btn btn-primary" disabled={busy || !f.full_name.trim() || (needStore && !pickStore)} onClick={save}>حفظ</button>
         </>
       }
     >
@@ -185,7 +191,7 @@ export function TenantDialog({
                 type="button"
                 onClick={() => setStartMode(k)}
                 className={clsx(
-                  'rounded-xl border px-3 py-2.5 text-start transition',
+                  'rounded-xl border px-3 py-2.5 text-start',
                   startMode === k ? 'border-brand-500 bg-brand-50 ring-4 ring-brand-500/10 dark:bg-brand-500/10' : 'border-slate-200 hover:border-slate-300 dark:border-slate-700'
                 )}
               >
@@ -214,7 +220,7 @@ export function PayDialog({ open, onClose, store, onPaid }: { open: boolean; onC
   const [applyPenalty, setApplyPenalty] = useState(true)
   const [note, setNote] = useState('')
   const [showFuture, setShowFuture] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const [busy, runBusy] = useBusy()
 
   useEffect(() => {
     if (!open || !store) return
@@ -253,30 +259,29 @@ export function PayDialog({ open, onClose, store, onPaid }: { open: boolean; onC
   const setAmount = (i: Line, v: string) => setLines((ls) => ls!.map((l) => (l === i ? { ...l, amount: v } : l)))
   const selectAllDue = () => setLines((ls) => ls!.map((l) => ({ ...l, selected: l.selected || !l.is_future })))
 
-  const submit = async () => {
-    if (!store || !selected.length) return
-    setBusy(true)
-    try {
-      const rn = await api<string>('payments:pay', {
-        store_id: store.id,
-        note,
-        items: selected.map((l) => ({
-          year: l.year,
-          month: l.month,
-          amount: Number(l.amount) || 0,
-          penalty: applyPenalty ? l.penalty : 0
-        }))
-      })
-      toast.success(`تم السداد بنجاح — إيصال رقم ${rn}`)
-      onPaid()
-      onClose()
-      printReceipt(rn)
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
+  // runBusy: لا يُسجَّل السداد مرتين مهما تكرر النقر
+  const submit = () =>
+    runBusy(async () => {
+      if (!store || !selected.length) return
+      try {
+        const rn = await api<string>('payments:pay', {
+          store_id: store.id,
+          note,
+          items: selected.map((l) => ({
+            year: l.year,
+            month: l.month,
+            amount: Number(l.amount) || 0,
+            penalty: applyPenalty ? l.penalty : 0
+          }))
+        })
+        toast.success(`تم السداد بنجاح — إيصال رقم ${rn}`)
+        onPaid()
+        onClose()
+        void printReceipt(rn)
+      } catch (e) {
+        toast.error((e as Error).message)
+      }
+    })
 
   return (
     <Modal
@@ -336,7 +341,7 @@ export function PayDialog({ open, onClose, store, onPaid }: { open: boolean; onC
           </div>
 
           {visible.length ? (
-            <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800">
               <table className="tbl">
                 <thead>
                   <tr>
@@ -351,7 +356,7 @@ export function PayDialog({ open, onClose, store, onPaid }: { open: boolean; onC
                   {visible.map((l) => (
                     <tr key={`${l.year}-${l.month}`} className={clsx(l.selected && 'selected', 'cursor-pointer')} onClick={() => toggle(l)}>
                       <td>
-                        <span className={clsx('grid h-5 w-5 place-items-center rounded-md border-2 transition', l.selected ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 dark:border-slate-600')}>
+                        <span className={clsx('grid h-5 w-5 place-items-center rounded-md border-2', l.selected ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 dark:border-slate-600')}>
                           {l.selected && <Check className="h-3 w-3" strokeWidth={3} />}
                         </span>
                       </td>
@@ -392,29 +397,32 @@ export function HistoryDialog({ open, onClose, store, onChanged }: { open: boole
   const [edit, setEdit] = useState<MonthStatus | null>(null)
   const [eAmount, setEAmount] = useState('')
   const [eNote, setENote] = useState('')
+  const [busy, runBusy] = useBusy()
 
   const paidCount = useMemo(() => data?.filter((m) => m.paid).length || 0, [data])
   const paidTotal = useMemo(() => data?.reduce((s, m) => s + m.amount, 0) || 0, [data])
 
-  const delReceipt = async (rn: string) => {
-    const months = data?.filter((m) => m.receipt_number === rn).length || 0
-    if (!(await confirm({ title: 'حذف إيصال', danger: true, confirmText: 'حذف', message: `سيتم حذف الإيصال ${rn} وجميع دفعاته (${months}) وإيراداتها من الخزينة. هل تريد المتابعة؟` }))) return
-    if ((await tryApi('payments:deleteReceipt', rn)) !== undefined) {
-      toast.success('تم حذف الإيصال ودفعاته')
-      reload()
-      onChanged()
-    }
-  }
+  const delReceipt = (rn: string) =>
+    runBusy(async () => {
+      const months = data?.filter((m) => m.receipt_number === rn).length || 0
+      if (!(await confirm({ title: 'حذف إيصال', danger: true, confirmText: 'حذف', message: `سيتم حذف الإيصال ${rn} وجميع دفعاته (${months}) وإيراداتها من الخزينة. هل تريد المتابعة؟` }))) return
+      if ((await tryApi('payments:deleteReceipt', rn)) !== undefined) {
+        toast.success('تم حذف الإيصال ودفعاته')
+        reload()
+        onChanged()
+      }
+    })
 
-  const saveEdit = async () => {
-    if (!edit?.payment_id) return
-    if ((await tryApi('payments:update', edit.payment_id, Number(eAmount), eNote)) !== undefined) {
-      toast.success('تم تعديل الدفعة')
-      setEdit(null)
-      reload()
-      onChanged()
-    }
-  }
+  const saveEdit = () =>
+    runBusy(async () => {
+      if (!edit?.payment_id) return
+      if ((await tryApi('payments:update', edit.payment_id, Number(eAmount), eNote)) !== undefined) {
+        toast.success('تم تعديل الدفعة')
+        setEdit(null)
+        reload()
+        onChanged()
+      }
+    })
 
   return (
     <Modal open={open} onClose={onClose} size="lg" icon={<History className="h-5 w-5" />} title={store ? `سجل مدفوعات المظلة ${store.code} — ${store.tenant_name || ''}` : ''}>
@@ -438,7 +446,7 @@ export function HistoryDialog({ open, onClose, store, onChanged }: { open: boole
               <div className="text-xs text-slate-500">إجمالي المدفوع ({cur})</div>
             </div>
           </div>
-          <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800">
             <table className="tbl">
               <thead>
                 <tr>
@@ -498,7 +506,7 @@ export function HistoryDialog({ open, onClose, store, onChanged }: { open: boole
         footer={
           <>
             <button className="btn btn-soft" onClick={() => setEdit(null)}>إلغاء</button>
-            <button className="btn btn-primary" onClick={saveEdit}>حفظ</button>
+            <button className="btn btn-primary" disabled={busy} onClick={saveEdit}>حفظ</button>
           </>
         }
       >

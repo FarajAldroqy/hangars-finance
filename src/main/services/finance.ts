@@ -1,7 +1,8 @@
 import { all, get, run, scalar, tx, nowStamp, today } from '../db'
 import { AppError, requirePerm } from './session'
+import { pageArgs, periodRange, REPORT_MAX_ROWS } from './period'
 import { dayNameOf } from '@shared/format'
-import type { DailyRow, DailyTx, MoneyEntry, MonthlyRow } from '@shared/types'
+import type { DailyFilter, DailyRow, DailyTx, DateFilter, MonthlyRow, Paged, TreasuryEntry, TreasuryFilter, TreasurySummary } from '@shared/types'
 
 // ---------------------------------------------------------------- Treasury
 export function balance(): number {
@@ -11,72 +12,122 @@ export function balance(): number {
   )
 }
 
-export interface DateFilter {
-  year?: number | null
-  month?: number | null
-  day?: number | null
-}
+export type { DateFilter, DailyFilter, TreasuryFilter }
 
-function dateWhere(col: string, f: DateFilter): { sql: string; params: string[] } {
-  if (!f.year) return { sql: '', params: [] }
-  let prefix = String(f.year)
-  if (f.month) {
-    prefix += '-' + String(f.month).padStart(2, '0')
-    if (f.day) prefix += '-' + String(f.day).padStart(2, '0')
+type Kind = 'income' | 'expense'
+const ENTRY_SQL: Record<Kind, { table: string; manual: string; regionJoin: string; regionCol: string }> = {
+  income: {
+    table: 'incomes',
+    manual: '(x.payment_id IS NULL AND x.daily_id IS NULL)',
+    regionJoin:
+      'LEFT JOIN payments pay ON pay.id = x.payment_id LEFT JOIN stores st ON st.id = pay.store_id LEFT JOIN daily_transactions d ON d.id = x.daily_id',
+    regionCol: 'COALESCE(st.region_id, d.region_id)'
+  },
+  expense: {
+    table: 'expenses',
+    manual: '(x.salary_id IS NULL AND x.daily_id IS NULL)',
+    regionJoin: 'LEFT JOIN daily_transactions d ON d.id = x.daily_id',
+    regionCol: 'd.region_id'
   }
-  return { sql: `WHERE ${col} LIKE ?`, params: [prefix + '%'] }
 }
 
-export interface TreasuryFilter extends DateFilter {
-  /** فترة مخصصة YYYY-MM-DD (تتقدّم على السنة/الشهر/اليوم) */
-  from?: string | null
-  to?: string | null
-  region_id?: number | null
+function entryKind(kind: Kind): (typeof ENTRY_SQL)[Kind] {
+  const k = ENTRY_SQL[kind]
+  if (!k) throw new AppError('نوع القيد غير صحيح')
+  return k
 }
 
-export function treasury(f: TreasuryFilter) {
-  requirePerm('treasury')
+/** YYYY-MM-DD صالح أو null */
+function dayOf(v: unknown): [number, number, number] | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v ?? '').trim())
+  if (!m) return null
+  const d = new Date(+m[1], +m[2] - 1, +m[3])
+  return d.getFullYear() === +m[1] && d.getMonth() === +m[2] - 1 && d.getDate() === +m[3] ? [+m[1], +m[2], +m[3]] : null
+}
+
+/**
+ * جملة FROM و WHERE لقيود الخزينة (الجدول باسم x).
+ * الفترة نطاق على created_at (>= و <) فيستخدم الفهرس، بخلاف substr الذي يمسح الجدول كاملاً.
+ * الربط بجداول القاطع يُضاف فقط عند اختيار قاطع.
+ */
+function entryScope(kind: Kind, f: TreasuryFilter): { from: string; where: string; params: (string | number)[] } {
+  const k = entryKind(kind)
   const where: string[] = []
   const params: (string | number)[] = []
-  if (f.from || f.to) {
-    if (f.from) { where.push('substr(x.created_at, 1, 10) >= ?'); params.push(f.from) }
-    if (f.to) { where.push('substr(x.created_at, 1, 10) <= ?'); params.push(f.to) }
-  } else {
-    const w = dateWhere('x.created_at', f)
-    if (w.sql) { where.push(w.sql.replace(/^WHERE /, '')); params.push(...w.params) }
+  const a = dayOf(f?.from)
+  const b = dayOf(f?.to)
+  if (a || b) {
+    if (a) {
+      where.push('x.created_at >= ?')
+      params.push(periodRange(a[0], a[1], a[2])[0])
+    }
+    if (b) {
+      where.push('x.created_at < ?')
+      params.push(periodRange(b[0], b[1], b[2])[1]) // اليوم التالي: الطرف «إلى» داخل في الفترة
+    }
+  } else if (f?.year) {
+    const [from, to] = periodRange(f.year, f.month, f.month ? f.day : null)
+    where.push('x.created_at >= ? AND x.created_at < ?')
+    params.push(from, to)
   }
-  // القاطع: من المظلة المرتبطة بالدفعة أو من قيد الجباية. القيود اليدوية والرواتب لا تتبع قاطعاً
-  const region = f.region_id ? Number(f.region_id) : null
-  const sql = (extra: string) => {
-    const all = [...where, ...(region ? [extra] : [])]
-    return all.length ? 'WHERE ' + all.join(' AND ') : ''
+  const region = Math.floor(Number(f?.region_id)) || 0
+  if (region > 0) {
+    where.push(`${k.regionCol} = ?`)
+    params.push(region)
   }
-  const p = region ? [...params, region] : params
-  const incomes = all<MoneyEntry & { manual: number }>(
-    `SELECT x.id, x.amount, x.reason, x.created_at, (x.payment_id IS NULL AND x.daily_id IS NULL) AS manual
-     FROM incomes x
-     LEFT JOIN payments pay ON pay.id = x.payment_id
-     LEFT JOIN stores st ON st.id = pay.store_id
-     LEFT JOIN daily_transactions d ON d.id = x.daily_id
-     ${sql('COALESCE(st.region_id, d.region_id) = ?')}
-     ORDER BY x.created_at DESC, x.id DESC`,
-    p
-  )
-  const expenses = all<MoneyEntry & { manual: number }>(
-    `SELECT x.id, x.amount, x.reason, x.created_at, (x.salary_id IS NULL AND x.daily_id IS NULL) AS manual
-     FROM expenses x
-     LEFT JOIN daily_transactions d ON d.id = x.daily_id
-     ${sql('d.region_id = ?')}
-     ORDER BY x.created_at DESC, x.id DESC`,
-    p
-  )
+  return {
+    from: `${k.table} x${region > 0 ? ' ' + k.regionJoin : ''}`,
+    where: where.length ? 'WHERE ' + where.join(' AND ') : '',
+    params
+  }
+}
+
+/** الرصيد ومجاميع الفترة وأعداد القيود — دون تحميل القيود نفسها */
+export function treasury(f: TreasuryFilter = {}): TreasurySummary {
+  requirePerm('treasury')
+  const sum = (kind: Kind): { n: number; total: number } | undefined => {
+    const w = entryScope(kind, f || {})
+    return get<{ n: number; total: number }>(`SELECT COUNT(*) AS n, COALESCE(SUM(x.amount), 0) AS total FROM ${w.from} ${w.where}`, w.params)
+  }
+  const inc = sum('income')
+  const exp = sum('expense')
   return {
     balance: balance(),
-    incomes,
-    expenses,
-    income_total: incomes.reduce((s, r) => s + r.amount, 0),
-    expense_total: expenses.reduce((s, r) => s + r.amount, 0)
+    income_total: Number(inc?.total) || 0,
+    expense_total: Number(exp?.total) || 0,
+    income_count: Number(inc?.n) || 0,
+    expense_count: Number(exp?.n) || 0
   }
+}
+
+/** صفحة واحدة من قيود الإيرادات أو المصروفات (الأحدث أولاً) */
+export function treasuryEntries(kind: Kind, f: TreasuryFilter = {}, page = 1, pageSize?: number): Paged<TreasuryEntry> {
+  requirePerm('treasury')
+  const k = entryKind(kind)
+  const w = entryScope(kind, f || {})
+  const total = Number(scalar(`SELECT COUNT(*) FROM ${w.from} ${w.where}`, w.params)) || 0
+  const pg = pageArgs(page, pageSize, total)
+  const rows = all<TreasuryEntry>(
+    `SELECT x.id, x.amount, x.reason, x.created_at, ${k.manual} AS manual
+     FROM ${w.from} ${w.where} ORDER BY x.created_at DESC, x.id DESC LIMIT ? OFFSET ?`,
+    [...w.params, pg.size, pg.offset]
+  )
+  return { rows, total, page: pg.page }
+}
+
+/** بيانات تقرير الطباعة لقيود فترة: الصفوف حتى حدّ أقصى، والمجموع دائماً عن الكل */
+export function treasuryReport(kind: Kind, f: TreasuryFilter = {}): { rows: TreasuryEntry[]; total: number; count: number; truncated: boolean } {
+  requirePerm('treasury')
+  const k = entryKind(kind)
+  const w = entryScope(kind, f || {})
+  const agg = get<{ n: number; total: number }>(`SELECT COUNT(*) AS n, COALESCE(SUM(x.amount), 0) AS total FROM ${w.from} ${w.where}`, w.params)
+  const rows = all<TreasuryEntry>(
+    `SELECT x.id, x.amount, x.reason, x.created_at, ${k.manual} AS manual
+     FROM ${w.from} ${w.where} ORDER BY x.created_at DESC, x.id DESC LIMIT ?`,
+    [...w.params, REPORT_MAX_ROWS]
+  )
+  const count = Number(agg?.n) || 0
+  return { rows, total: Number(agg?.total) || 0, count, truncated: count > rows.length }
 }
 
 export function addIncome(amount: number, reason: string): void {
@@ -106,29 +157,28 @@ export function deleteTreasuryEntry(kind: 'income' | 'expense', id: number): voi
 }
 
 // ---------------------------------------------------------------- Daily collection
-export interface DailyFilter {
-  year?: number | null
-  month?: number | null
-  region_id?: number | null
-  type?: 'all' | 'income' | 'expense'
-}
-
-export function dailyRows(f: DailyFilter): DailyRow[] {
-  requirePerm('daily')
+function dailyWhere(f: DailyFilter, col = ''): { where: string[]; params: (string | number)[] } {
   const where: string[] = []
   const params: (string | number)[] = []
-  if (f.year) {
-    where.push('date LIKE ?')
-    params.push(f.month ? `${f.year}-${String(f.month).padStart(2, '0')}%` : `${f.year}%`)
+  if (f?.year) {
+    const [from, to] = periodRange(f.year, f.month)
+    where.push(`${col}date >= ? AND ${col}date < ?`)
+    params.push(from, to)
   }
-  if (f.region_id) {
-    where.push('region_id = ?')
+  if (f?.region_id) {
+    where.push(`${col}region_id = ?`)
     params.push(f.region_id)
   }
-  if (f.type && f.type !== 'all') {
-    where.push('type = ?')
+  if (f?.type && f.type !== 'all') {
+    where.push(`${col}type = ?`)
     params.push(f.type)
   }
+  return { where, params }
+}
+
+export function dailyRows(f: DailyFilter = {}): DailyRow[] {
+  requirePerm('daily')
+  const { where, params } = dailyWhere(f || {})
   const rows = all<{ date: string; income: number; expense: number; count: number }>(
     `SELECT date,
             SUM(CASE WHEN type='income' THEN amount ELSE 0 END) AS income,
@@ -139,6 +189,20 @@ export function dailyRows(f: DailyFilter): DailyRow[] {
     params
   )
   return rows.map((r) => ({ ...r, net: r.income - r.expense, day_name: dayNameOf(r.date) }))
+}
+
+/** كل عمليات الفترة باستعلام واحد (للتقرير التفصيلي) — كان يُستعلم عن كل يوم على حدة */
+export function dailyDetailsRange(f: DailyFilter = {}): { rows: DailyTx[]; truncated: boolean } {
+  requirePerm('daily')
+  const { where, params } = dailyWhere(f || {}, 'd.')
+  const rows = all<DailyTx>(
+    `SELECT d.*, r.name AS region_name FROM daily_transactions d
+     LEFT JOIN regions r ON r.id = d.region_id
+     ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY d.date, d.id LIMIT ?`,
+    [...params, REPORT_MAX_ROWS + 1]
+  )
+  const truncated = rows.length > REPORT_MAX_ROWS
+  return { rows: truncated ? rows.slice(0, REPORT_MAX_ROWS) : rows, truncated }
 }
 
 export function dailyDetails(date: string, regionId: number | null, type: 'all' | 'income' | 'expense' = 'all'): DailyTx[] {
@@ -198,7 +262,7 @@ export function deleteDaily(id: number): void {
 // ---------------------------------------------------------------- Monthly collection
 export function monthlyRows(year: number, month: number, regionId: number | null): MonthlyRow[] {
   requirePerm('monthly')
-  const params: (string | number)[] = [`${year}-${String(month).padStart(2, '0')}%`]
+  const params: (string | number)[] = periodRange(year, month)
   let regionSql = ''
   if (regionId) {
     regionSql = 'AND s.region_id = ?'
@@ -209,7 +273,7 @@ export function monthlyRows(year: number, month: number, regionId: number | null
             COUNT(DISTINCT p.receipt_number) AS count,
             MIN(p.receipt_number) AS first_receipt, MAX(p.receipt_number) AS last_receipt
      FROM payments p JOIN stores s ON s.id = p.store_id
-     WHERE p.created_at LIKE ? ${regionSql}
+     WHERE p.created_at >= ? AND p.created_at < ? ${regionSql}
      GROUP BY SUBSTR(p.created_at, 1, 10) ORDER BY date`,
     params
   )

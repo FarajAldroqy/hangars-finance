@@ -33,7 +33,7 @@ export default function Monthly() {
     })
 
   return (
-    <div className="fade-in">
+    <div>
       <PageHeader
         icon={<CalendarRange className="h-5 w-5" />}
         title="الجباية الشهرية"
@@ -68,13 +68,13 @@ export default function Monthly() {
                     <XAxis dataKey="d" reversed tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
                     <YAxis orientation="right" tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} width={55} />
                     <Tooltip cursor={{ fill: dark ? '#1e293b' : '#f1f5f9' }} contentStyle={{ fontFamily: 'Cairo', borderRadius: 12, border: 'none', background: dark ? '#0f172a' : '#fff' }} formatter={(v: number) => [`${money(v)} ${cur}`, 'الإيراد']} labelFormatter={(l) => `يوم ${l}`} />
-                    <Bar dataKey="total" fill="#10b981" radius={[6, 6, 0, 0]} maxBarSize={36} />
+                    <Bar dataKey="total" fill="#10b981" radius={[6, 6, 0, 0]} maxBarSize={36} isAnimationActive={false} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
             </Card>
           )}
-          <div className="card">
+          <div className="card card-table">
             {!rows.length ? (
               <Empty icon={<CalendarRange className="h-7 w-7" />} title="لا توجد إيرادات في هذا الشهر" />
             ) : (

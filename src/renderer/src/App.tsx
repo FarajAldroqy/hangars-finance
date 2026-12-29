@@ -29,7 +29,7 @@ function Shell() {
   if (!ready) return <Loading />
   return (
     <>
-      <Toaster position="bottom-left" dir="rtl" richColors closeButton theme={settings?.theme === 'dark' ? 'dark' : 'light'} toastOptions={{ style: { fontFamily: 'Cairo' } }} />
+      <Toaster position="top-center" dir="rtl" richColors closeButton theme={settings?.theme === 'dark' ? 'dark' : 'light'} toastOptions={{ style: { fontFamily: 'Cairo' } }} />
       <ConfirmHost />
       {!user ? (
         <Login />

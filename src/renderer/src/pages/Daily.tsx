@@ -1,14 +1,14 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { CalendarDays, Plus, Minus, Printer, Trash2, Eye } from 'lucide-react'
 import { toast } from 'sonner'
-import { useApi, currentYm } from '@/lib/hooks'
+import { useApi, useBusy, usePagination, currentYm } from '@/lib/hooks'
 import { useAuth } from '@/lib/auth'
-import { api, tryApi } from '@/lib/api'
-import { printTable } from '@/lib/print'
-import { clsx, confirm, Empty, Loading, Modal, MonthSelect, PageHeader, Segmented, Select, YearSelect } from '@/components/ui'
+import { tryApi } from '@/lib/api'
+import { printDailyDetails, printTable } from '@/lib/print'
+import { clsx, confirm, Empty, Loading, Modal, MonthSelect, PageHeader, Pager, Segmented, Select, YearSelect } from '@/components/ui'
 import { MoneyDialog } from '@/components/MoneyDialog'
 import { AR_MONTHS, money } from '@shared/format'
-import type { DailyRow, DailyTx } from '@shared/types'
+import type { DailyFilter, DailyRow, DailyTx } from '@shared/types'
 
 type TypeF = 'all' | 'income' | 'expense'
 
@@ -21,26 +21,36 @@ export default function Daily() {
   const [region, setRegion] = useState<number | null>(null)
   const [type, setType] = useState<TypeF>('all')
   const { data: regions } = useApi<{ id: number; name: string }[]>('regions:options', [])
-  const { data, loading, reload } = useApi<DailyRow[]>('daily:rows', [{ year, month: year ? month : null, region_id: region, type }])
+  const filter = useMemo<DailyFilter>(() => ({ year, month: year ? month : null, region_id: region, type }), [year, month, region, type])
+  const { data, loading, reload } = useApi<DailyRow[]>('daily:rows', [filter])
   const [dlg, setDlg] = useState<'income' | 'expense' | null>(null)
   const [day, setDay] = useState<DailyRow | null>(null)
   const { data: details, reload: reloadDetails } = useApi<DailyTx[]>('daily:details', [day?.date, region, type], !!day)
 
-  const rows = data || []
-  const tot = rows.reduce((a, r) => ({ income: a.income + r.income, expense: a.expense + r.expense, net: a.net + r.net }), { income: 0, expense: 0, net: 0 })
+  const rows = useMemo(() => data || [], [data])
+  const tot = useMemo(
+    () => rows.reduce((a, r) => ({ income: a.income + r.income, expense: a.expense + r.expense, net: a.net + r.net }), { income: 0, expense: 0, net: 0 }),
+    [rows]
+  )
+  // تُرسم صفحة واحدة من الأيام؛ الإجماليات عن كل أيام الفترة
+  const pg = usePagination(rows, JSON.stringify(filter))
+  const [busy, runBusy] = useBusy()
+  // أرقام اليوم المفتوح تُؤخذ من البيانات الحالية، فتتحدّث بعد حذف عملية منه
+  const live: DailyRow | null = day ? rows.find((r) => r.date === day.date) || { ...day, income: 0, expense: 0, net: 0, count: 0 } : null
   const regionName = region ? regions?.find((r) => r.id === region)?.name : 'جميع القواطع'
   const period = year ? (month ? `${AR_MONTHS[month]} ${year}` : `سنة ${year}`) : 'كل الفترات'
 
-  const removeTx = async (t: DailyTx) => {
-    if (!(await confirm({ title: 'حذف عملية', danger: true, confirmText: 'حذف', message: `حذف ${t.type === 'income' ? 'الإيراد' : 'المصروف'} بمبلغ ${money(t.amount)}${t.note ? ` (${t.note})` : ''} من الجباية والخزينة؟` }))) return
-    if ((await tryApi('daily:delete', t.id)) !== undefined) {
-      toast.success('تم حذف العملية')
-      reload()
-      reloadDetails()
-    }
-  }
+  const removeTx = (t: DailyTx) =>
+    runBusy(async () => {
+      if (!(await confirm({ title: 'حذف عملية', danger: true, confirmText: 'حذف', message: `حذف ${t.type === 'income' ? 'الإيراد' : 'المصروف'} بمبلغ ${money(t.amount)}${t.note ? ` (${t.note})` : ''} من الجباية والخزينة؟` }))) return
+      if ((await tryApi('daily:delete', t.id)) !== undefined) {
+        toast.success('تم حذف العملية')
+        reload()
+        reloadDetails()
+      }
+    })
 
-  const print = async (detailed: boolean) => {
+  const print = (detailed: boolean) => {
     if (!detailed) {
       return printTable({
         title: 'تقرير الجباية اليومية',
@@ -50,22 +60,13 @@ export default function Daily() {
         footer: ['الإجمالي', '', money(tot.income), money(tot.expense), money(tot.net), '']
       })
     }
-    // تفصيلي: كل العمليات لكل الأيام المعروضة
-    const all: DailyTx[] = []
-    for (const r of [...rows].reverse()) all.push(...(await api<DailyTx[]>('daily:details', r.date, region, type)))
-    printTable({
-      title: 'تقرير الجباية اليومية التفصيلي',
-      subtitle: `${regionName} — ${period}`,
-      headers: ['التاريخ', 'الوقت', 'القاطع', 'النوع', 'المبلغ', 'البيان', 'بواسطة'],
-      rows: all.map((t) => [t.date, t.created_at.slice(11, 16), t.region_name || 'عام', t.type === 'income' ? 'إيراد' : 'مصروف', money(t.amount), t.note || '', t.created_by || '']),
-      rowClasses: all.map((t) => ['', '', '', t.type === 'income' ? 'paid' : 'unpaid', '', '', '']),
-      footer: ['الصافي', '', '', '', money(tot.net), `إيرادات ${money(tot.income)} — مصروفات ${money(tot.expense)}`, ''],
-      landscape: true
-    })
+    // التفصيلي يُبنى في العملية الرئيسية باستعلام واحد (كان: طلب مستقل لكل يوم من أيام الفترة)
+    return printDailyDetails(filter)
   }
 
   const printDay = () => {
-    if (!day || !details) return
+    if (!live || !details) return
+    const day = live
     printTable({
       title: `تفاصيل حركة يوم ${day.day_name} ${day.date}`,
       subtitle: regionName,
@@ -85,7 +86,7 @@ export default function Daily() {
   }
 
   return (
-    <div className="fade-in">
+    <div>
       <PageHeader
         icon={<CalendarDays className="h-5 w-5" />}
         title="الجباية اليومية"
@@ -110,8 +111,8 @@ export default function Daily() {
         <Summary label="الصافي" value={tot.net} cls={tot.net >= 0 ? 'text-brand-600 dark:text-brand-400' : 'text-rose-600'} cur={cur} />
       </div>
 
-      <div className="card">
-        <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-4 dark:border-slate-800">
+      <div className="card card-table" data-paged>
+        <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-3 dark:border-slate-800 xl:p-4">
           <Select className="w-48" value={region ?? ''} onChange={(e) => setRegion(Number(e.target.value) || null)}>
             <option value="">جميع القواطع</option>
             {regions?.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
@@ -127,7 +128,7 @@ export default function Daily() {
         ) : !rows.length ? (
           <Empty icon={<CalendarDays className="h-7 w-7" />} title="لا توجد حركات في هذه الفترة" />
         ) : (
-          <div className="table-wrap max-h-[calc(100vh-380px)]">
+          <div className="table-wrap">
             <table className="tbl">
               <thead>
                 <tr>
@@ -141,7 +142,7 @@ export default function Daily() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => (
+                {pg.rows.map((r) => (
                   <tr key={r.date} className="cursor-pointer" onDoubleClick={() => setDay(r)}>
                     <td className="font-semibold">{r.day_name}</td>
                     <td className="num">{r.date}</td>
@@ -167,6 +168,7 @@ export default function Daily() {
             </table>
           </div>
         )}
+        <Pager page={pg.page} pages={pg.pages} total={pg.total} size={pg.size} onPage={pg.setPage} onSize={pg.setSize} unit="يوم" />
       </div>
 
       <MoneyDialog open={dlg === 'income'} onClose={() => setDlg(null)} title="إضافة إيراد يومي" icon={<Plus className="h-5 w-5" />} tone="success" reasonLabel="الملاحظة" reasonRequired={false} regions={regions} defaultRegion={region} onSubmit={(a, r, rid) => add('income', a, r, rid)} />
@@ -180,11 +182,11 @@ export default function Daily() {
         title={day ? `حركة يوم ${day.day_name} ${day.date} — ${regionName}` : ''}
         footer={<button className="btn btn-outline" onClick={printDay}><Printer className="h-4 w-4" /> طباعة تفاصيل اليوم</button>}
       >
-        {day && (
+        {live && (
           <div className="mb-4 grid grid-cols-3 gap-3 text-center">
-            <div className="rounded-xl bg-emerald-50 p-3 dark:bg-emerald-500/10"><div className="num text-lg font-extrabold text-emerald-600">{money(day.income)}</div><div className="text-xs text-slate-500">الإيرادات</div></div>
-            <div className="rounded-xl bg-rose-50 p-3 dark:bg-rose-500/10"><div className="num text-lg font-extrabold text-rose-600">{money(day.expense)}</div><div className="text-xs text-slate-500">المصروفات</div></div>
-            <div className="rounded-xl bg-brand-50 p-3 dark:bg-brand-500/10"><div className="num text-lg font-extrabold text-brand-600">{money(day.net)}</div><div className="text-xs text-slate-500">الصافي</div></div>
+            <div className="rounded-xl bg-emerald-50 p-3 dark:bg-emerald-500/10"><div className="num text-lg font-extrabold text-emerald-600">{money(live.income)}</div><div className="text-xs text-slate-500">الإيرادات</div></div>
+            <div className="rounded-xl bg-rose-50 p-3 dark:bg-rose-500/10"><div className="num text-lg font-extrabold text-rose-600">{money(live.expense)}</div><div className="text-xs text-slate-500">المصروفات</div></div>
+            <div className="rounded-xl bg-brand-50 p-3 dark:bg-brand-500/10"><div className="num text-lg font-extrabold text-brand-600">{money(live.net)}</div><div className="text-xs text-slate-500">الصافي</div></div>
           </div>
         )}
         {!details ? (
@@ -192,7 +194,7 @@ export default function Daily() {
         ) : !details.length ? (
           <Empty title="لا توجد عمليات" />
         ) : (
-          <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800">
             <table className="tbl">
               <thead>
                 <tr><th>الوقت</th><th>النوع</th><th>القاطع</th><th>المبلغ</th><th>البيان</th><th className="w-10"></th></tr>
@@ -207,7 +209,7 @@ export default function Daily() {
                     <td className="text-sm text-slate-600 dark:text-slate-300">{t.note || '—'}</td>
                     <td>
                       {can('daily', 'delete') && (
-                        <button className="btn btn-ghost btn-icon h-7 w-7 text-rose-600" onClick={() => removeTx(t)}><Trash2 className="h-3.5 w-3.5" /></button>
+                        <button className="btn btn-ghost btn-icon h-7 w-7 text-rose-600" title="حذف" disabled={busy} onClick={() => removeTx(t)}><Trash2 className="h-3.5 w-3.5" /></button>
                       )}
                     </td>
                   </tr>

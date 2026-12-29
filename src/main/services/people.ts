@@ -9,6 +9,8 @@ const ROLES: Role[] = ['admin', 'supervisor', 'staff', 'auditor']
 const AUDIT_KEEP = 200
 
 function audit(username: string, status: string, employeeId: number | null = null): void {
+  // بعد استرجاع نسخة أو استيراد قد لا يكون رقم الموظف الحالي موجوداً في القاعدة الجديدة
+  if (employeeId != null && !get('SELECT 1 FROM employees WHERE id = ?', [employeeId])) employeeId = null
   run('INSERT INTO login_audit (employee_id, username, status, ts) VALUES (?,?,?,?)', [employeeId, username, status, nowStamp()])
   run(`DELETE FROM login_audit WHERE id NOT IN (SELECT id FROM login_audit ORDER BY id DESC LIMIT ${AUDIT_KEEP})`)
 }
@@ -182,6 +184,18 @@ export function deleteSalary(id: number): void {
 
 export function allSalariesForReport() {
   return all<{ employee_id: number; year: number; month: number }>('SELECT employee_id, year, month FROM employee_salaries ORDER BY year, month')
+}
+
+/** تقرير الموظفين مع الشهور المدفوعة لكل موظف (تجميع بخريطة بدل مسح كل الرواتب لكل موظف) */
+export function employeesReport(): (Employee & { months: string })[] {
+  const emps = listEmployees()
+  const byEmp = new Map<number, string[]>()
+  for (const s of allSalariesForReport()) {
+    let list = byEmp.get(s.employee_id)
+    if (!list) byEmp.set(s.employee_id, (list = []))
+    list.push(`${s.month}/${s.year}`)
+  }
+  return emps.map((e) => ({ ...e, months: (byEmp.get(e.id) || []).join('، ') }))
 }
 
 // ---------------------------------------------------------------- Audit

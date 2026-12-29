@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Settings as SettingsIcon, Save, FolderOpen, DatabaseBackup, RotateCcw, FileSpreadsheet, Database, ImageUp, Palette, Receipt, Info, RefreshCw, Download } from 'lucide-react'
+import { Settings as SettingsIcon, Save, FolderOpen, DatabaseBackup, RotateCcw, FileSpreadsheet, Database, ImageUp, Palette, Receipt, Info, RefreshCw, Download, KeyRound } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuth } from '@/lib/auth'
 import { api, tryApi } from '@/lib/api'
@@ -32,22 +32,38 @@ export default function SettingsPage() {
   if (!s) return null
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setS({ ...s, [k]: v })
 
+  // حالة النسخ تُقرأ فوراً ثم مرة أخرى بعد قليل: النسخ إلى المجلد الإضافي يكتمل في الخلفية
+  const refreshBackupStatus = () => {
+    reloadBk()
+    setTimeout(reloadBk, 10_000)
+  }
+
   const save = async () => {
+    if (busy) return
     const { theme: _t, ...rest } = s
-    if ((await tryApi('settings:save', rest)) !== undefined) {
+    setBusy('save')
+    const ok = (await tryApi('settings:save', rest)) !== undefined
+    setBusy(null)
+    if (ok) {
       await refreshSettings()
       reloadInfo()
-      reloadBk()
+      refreshBackupStatus()
       toast.success('تم حفظ الإعدادات')
     }
   }
 
   const backup = async () => {
+    if (busy) return
     setBusy('backup')
     const p = await tryApi<string>('backup:create')
     setBusy(null)
-    reloadBk()
+    refreshBackupStatus()
     if (p) toast.success(`تم إنشاء نسخة احتياطية مشفّرة`, { description: p })
+  }
+
+  const exportKey = async () => {
+    const p = await tryApi<string | null>('backup:exportKey')
+    if (p) toast.success('تم حفظ نسخة من مفتاح النسخ الاحتياطية', { description: `${p} — احفظها في مكان آمن خارج هذا الجهاز.`, duration: 8000 })
   }
 
   const legacy = async () => {
@@ -88,11 +104,11 @@ export default function SettingsPage() {
   const statName: Record<string, string> = { regions: 'قاطع', stores: 'مظلة', tenants: 'مستأجر', payments: 'دفعة' }
 
   return (
-    <div className="fade-in">
+    <div>
       <PageHeader
         icon={<SettingsIcon className="h-5 w-5" />}
         title="إعدادات النظام"
-        actions={<button className="btn btn-primary" onClick={save}><Save className="h-4 w-4" /> حفظ الإعدادات</button>}
+        actions={<button className="btn btn-primary" disabled={!!busy} onClick={save}>{busy === 'save' ? <Spinner className="h-4 w-4" /> : <Save className="h-4 w-4" />} حفظ الإعدادات</button>}
       />
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <Card title={<span className="flex items-center gap-2"><Receipt className="h-4 w-4 text-brand-500" /> الإيصالات وقواعد السداد</span>} bodyClass="p-5">
@@ -130,7 +146,7 @@ export default function SettingsPage() {
                 </div>
               </div>
             )}
-            <Field label="مجلد النسخ الاحتياطية" hint="نسخة مشفّرة تلقائياً عند الإغلاق وكل 20 دقيقة أثناء العمل. يُحتفظ بآخر النسخ ونسخة لكل يوم (30 يوماً) ولكل شهر (12 شهراً).">
+            <Field label="مجلد النسخ الاحتياطية" hint="نسخة مشفّرة تلقائياً عند الإغلاق وكل 20 دقيقة أثناء العمل، ويُتحقق منها بعد كتابتها. يُحتفظ بآخر النسخ ونسخة لكل يوم (30 يوماً) ولكل شهر (12 شهراً).">
               <div className="flex gap-2">
                 <Input value={s.backup_path} placeholder={info?.backups} onChange={(e) => set('backup_path', e.target.value)} dir="ltr" className="text-right" />
                 <button className="btn btn-outline btn-icon h-10 w-10 shrink-0" onClick={async () => { const d = await tryApi<string | null>('settings:pickFolder'); if (d) set('backup_path', d) }}><FolderOpen className="h-4 w-4" /></button>
@@ -142,13 +158,18 @@ export default function SettingsPage() {
                 <button className="btn btn-outline btn-icon h-10 w-10 shrink-0" onClick={async () => { const d = await tryApi<string | null>('settings:pickFolder'); if (d) set('backup_path2', d) }}><FolderOpen className="h-4 w-4" /></button>
               </div>
             </Field>
-            <Field label="عدد النسخ المحفوظة">
+            <Field label="عدد النسخ المحفوظة" hint="أحدث النسخ. تبقى معها أحدث وأكبر نسخة من كل يوم (30 يوماً) وأحدث نسخة من كل شهر (12 شهراً).">
               <NumberInput value={s.max_backups} onChange={(v) => set('max_backups', Number(v))} className="w-32" />
             </Field>
             <div className="flex flex-wrap gap-2">
               <button className="btn btn-primary" disabled={!!busy} onClick={backup}>{busy === 'backup' ? <Spinner className="h-4 w-4" /> : <DatabaseBackup className="h-4 w-4" />} نسخة احتياطية الآن</button>
               <button className="btn btn-outline" onClick={() => setRestoreOpen(true)}><RotateCcw className="h-4 w-4" /> استرجاع نسخة</button>
+              <button className="btn btn-outline" onClick={exportKey}><KeyRound className="h-4 w-4" /> تصدير مفتاح النسخ</button>
             </div>
+            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+              النسخ الاحتياطية مشفّرة، ومفتاحها (ملف backup.key) محفوظ على هذا الجهاز وبجانب النسخ في كل مجلد نسخ، فمجلد النسخ وحده يكفي للاسترجاع على أي جهاز.
+              «تصدير مفتاح النسخ» يحفظ نسخة أخرى منه حيث تشاء. من يحصل على النسخ ومفتاحها يستطيع فتحها، فاحفظ مجلد النسخ الإضافي في مكان آمن.
+            </p>
           </Card>
         </div>
 

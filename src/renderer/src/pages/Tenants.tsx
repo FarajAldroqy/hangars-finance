@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
 import { Users, Plus, Pencil, Trash2, Printer, Phone } from 'lucide-react'
 import { toast } from 'sonner'
-import { useApi } from '@/lib/hooks'
+import { useApi, useDebounced, usePagination } from '@/lib/hooks'
 import { useAuth } from '@/lib/auth'
 import { tryApi } from '@/lib/api'
 import { printTable } from '@/lib/print'
-import { confirm, Empty, Loading, PageHeader, SearchBox, Select } from '@/components/ui'
+import { confirm, Empty, Loading, PageHeader, Pager, SearchBox, Select } from '@/components/ui'
 import { TenantDialog } from '@/components/StoreDialogs'
 import { normalizeArabic } from '@shared/format'
 import type { Tenant } from '@shared/types'
@@ -18,10 +18,17 @@ export default function Tenants() {
   const [q, setQ] = useState('')
   const [dlg, setDlg] = useState<{ tenant?: Tenant | null } | null>(null)
 
+  // نص البحث يُجهَّز مرة واحدة لكل مستأجر، والبحث يُؤجَّل حتى يتوقف المستخدم عن الكتابة
+  const dq = useDebounced(q, 200)
+  const indexed = useMemo(
+    () => (data || []).map((t) => ({ t, key: `${normalizeArabic(t.full_name)}\n${t.phone || ''}\n${normalizeArabic(t.store_code || '')}` })),
+    [data]
+  )
   const list = useMemo(() => {
-    const nq = normalizeArabic(q)
-    return (data || []).filter((t) => !nq || normalizeArabic(t.full_name).includes(nq) || (t.phone || '').includes(nq) || normalizeArabic(t.store_code || '').includes(nq))
-  }, [data, q])
+    const nq = normalizeArabic(dq)
+    return nq ? indexed.filter((x) => x.key.includes(nq)).map((x) => x.t) : indexed.map((x) => x.t)
+  }, [indexed, dq])
+  const pg = usePagination(list, `${region}|${dq}`)
 
   const remove = async (t: Tenant) => {
     if (!(await confirm({ title: 'حذف مستأجر', danger: true, confirmText: 'حذف', message: `سيُحذف "${t.full_name}" مع جميع مدفوعاته وإيراداتها في الخزينة، وتصبح المظلة ${t.store_code || ''} شاغرة.` }))) return
@@ -40,11 +47,11 @@ export default function Tenants() {
     })
 
   return (
-    <div className="fade-in">
+    <div>
       <PageHeader
         icon={<Users className="h-5 w-5" />}
         title="المستأجرون"
-        subtitle={`${data?.length ?? 0} مستأجر`}
+        subtitle={dq && data ? `${list.length} من ${data.length} مستأجر` : `${data?.length ?? 0} مستأجر`}
         actions={
           <>
             <button className="btn btn-outline" onClick={print}>
@@ -58,8 +65,8 @@ export default function Tenants() {
           </>
         }
       />
-      <div className="card">
-        <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-4 dark:border-slate-800">
+      <div className="card card-table" data-paged>
+        <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-3 dark:border-slate-800 xl:p-4">
           <SearchBox value={q} onChange={setQ} placeholder="ابحث بالاسم أو الهاتف أو رقم المظلة..." />
           <Select className="w-52" value={region ?? ''} onChange={(e) => setRegion(Number(e.target.value) || null)}>
             <option value="">جميع القواطع</option>
@@ -73,7 +80,7 @@ export default function Tenants() {
         ) : !list.length ? (
           <Empty icon={<Users className="h-7 w-7" />} title={data?.length ? 'لا توجد نتائج' : 'لا يوجد مستأجرون بعد'} hint={!data?.length && 'يمكنك تعيين مستأجر لأي مظلة شاغرة'} />
         ) : (
-          <div className="table-wrap max-h-[calc(100vh-260px)]">
+          <div className="table-wrap">
             <table className="tbl">
               <thead>
                 <tr>
@@ -87,11 +94,11 @@ export default function Tenants() {
                 </tr>
               </thead>
               <tbody>
-                {list.map((t) => (
+                {pg.rows.map((t) => (
                   <tr key={t.id}>
                     <td>
                       <div className="flex items-center gap-3">
-                        <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-amber-400 to-orange-500 text-sm font-bold text-white">{t.full_name.charAt(0)}</div>
+                        <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-amber-500 text-sm font-bold text-white">{t.full_name.charAt(0)}</div>
                         <div>
                           <div className="font-semibold text-slate-800 dark:text-slate-100">{t.full_name}</div>
                           {t.email && <div className="text-xs text-slate-500">{t.email}</div>}
@@ -125,6 +132,7 @@ export default function Tenants() {
             </table>
           </div>
         )}
+        <Pager page={pg.page} pages={pg.pages} total={pg.total} size={pg.size} onPage={pg.setPage} onSize={pg.setSize} unit="مستأجر" />
       </div>
       <TenantDialog open={!!dlg} onClose={() => setDlg(null)} tenant={dlg?.tenant} onSaved={reload} />
     </div>

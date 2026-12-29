@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Field, Input, Modal, NumberInput, Select } from './ui'
+import { useBusy } from '@/lib/hooks'
 
 export function MoneyDialog({
   open,
@@ -27,7 +28,7 @@ export function MoneyDialog({
   const [amount, setAmount] = useState('')
   const [reason, setReason] = useState('')
   const [region, setRegion] = useState<number | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, runBusy] = useBusy()
 
   useEffect(() => {
     if (open) {
@@ -38,13 +39,13 @@ export function MoneyDialog({
   }, [open, defaultRegion, regions])
 
   const valid = Number(amount) > 0 && (!reasonRequired || reason.trim())
-  const submit = async () => {
-    if (!valid) return
-    setBusy(true)
-    const ok = await onSubmit(Number(amount), reason, region)
-    setBusy(false)
-    if (ok) onClose()
-  }
+  // runBusy: ضغط مطوّل على Enter أو نقر مزدوج كان يسجّل القيد المالي أكثر من مرة
+  const submit = () =>
+    runBusy(async () => {
+      if (!valid) return
+      const ok = await onSubmit(Number(amount), reason, region)
+      if (ok) onClose()
+    })
 
   return (
     <Modal
@@ -75,7 +76,7 @@ export function MoneyDialog({
           <NumberInput autoFocus value={amount} onChange={setAmount} className="h-12 text-lg font-bold" />
         </Field>
         <Field label={reasonLabel + (reasonRequired ? '' : ' (اختياري)')}>
-          <Input value={reason} onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
+          <Input value={reason} onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !e.repeat && submit()} />
         </Field>
       </div>
     </Modal>

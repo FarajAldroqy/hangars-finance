@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { MapPinned, Plus, Pencil, Trash2, Store, ChevronLeft } from 'lucide-react'
 import { toast } from 'sonner'
-import { useApi } from '@/lib/hooks'
+import { useApi, useBusy } from '@/lib/hooks'
 import { useAuth } from '@/lib/auth'
 import { tryApi } from '@/lib/api'
 import { confirm, Empty, Field, Input, Loading, Modal, PageHeader, SearchBox } from '@/components/ui'
@@ -16,31 +16,35 @@ export default function Regions() {
   const [q, setQ] = useState('')
   const [edit, setEdit] = useState<{ id?: number; name: string } | null>(null)
 
-  const save = async () => {
-    if (!edit) return
-    const ok = edit.id ? await tryApi('regions:update', edit.id, edit.name) : await tryApi('regions:create', edit.name)
-    if (ok !== undefined) {
-      toast.success(edit.id ? 'تم تعديل القاطع' : 'تمت إضافة القاطع')
-      setEdit(null)
-      reload()
-    }
-  }
+  const [busy, runBusy] = useBusy()
 
-  const remove = async (r: Region) => {
-    const msg = r.stores_count
-      ? `سيُحذف قاطع "${r.name}" مع ${r.stores_count} مظلة وجميع مستأجريه ومدفوعاته نهائياً. لا يمكن التراجع عن ذلك.`
-      : `هل تريد حذف قاطع "${r.name}"؟`
-    if (!(await confirm({ title: 'حذف قاطع', message: msg, danger: true, confirmText: 'حذف نهائي' }))) return
-    if ((await tryApi('regions:delete', r.id)) !== undefined) {
-      toast.success('تم حذف القاطع')
-      reload()
-    }
-  }
+  const save = () =>
+    runBusy(async () => {
+      if (!edit || !edit.name.trim()) return
+      const ok = edit.id ? await tryApi('regions:update', edit.id, edit.name) : await tryApi('regions:create', edit.name)
+      if (ok !== undefined) {
+        toast.success(edit.id ? 'تم تعديل القاطع' : 'تمت إضافة القاطع')
+        setEdit(null)
+        reload()
+      }
+    })
+
+  const remove = (r: Region) =>
+    runBusy(async () => {
+      const msg = r.stores_count
+        ? `سيُحذف قاطع "${r.name}" مع ${r.stores_count} مظلة وجميع مستأجريه ومدفوعاته نهائياً. لا يمكن التراجع عن ذلك.`
+        : `هل تريد حذف قاطع "${r.name}"؟`
+      if (!(await confirm({ title: 'حذف قاطع', message: msg, danger: true, confirmText: 'حذف نهائي' }))) return
+      if ((await tryApi('regions:delete', r.id)) !== undefined) {
+        toast.success('تم حذف القاطع')
+        reload()
+      }
+    })
 
   const list = (data || []).filter((r) => !q || normalizeArabic(r.name).includes(normalizeArabic(q)))
 
   return (
-    <div className="fade-in">
+    <div>
       <PageHeader
         icon={<MapPinned className="h-5 w-5" />}
         title="القواطع"
@@ -75,7 +79,7 @@ export default function Regions() {
             const rented = r.rented_count || 0
             const pct = total ? Math.round((rented / total) * 100) : 0
             return (
-              <div key={r.id} onClick={() => nav(`/regions/${r.id}`)} className="card group cursor-pointer p-5 transition hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-lg dark:hover:border-brand-500/30">
+              <div key={r.id} onClick={() => nav(`/regions/${r.id}`)} className="card group cursor-pointer p-5 hover:border-brand-300 dark:hover:border-brand-500/40">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <div className="grid h-11 w-11 place-items-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-400">
@@ -88,7 +92,7 @@ export default function Regions() {
                       </div>
                     </div>
                   </div>
-                  <div className="flex gap-1 opacity-0 transition group-hover:opacity-100" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
                     {can('regions', 'edit') && (
                       <button className="btn btn-ghost btn-icon h-8 w-8" title="تعديل" onClick={() => setEdit({ id: r.id, name: r.name })}>
                         <Pencil className="h-3.5 w-3.5" />
@@ -109,10 +113,10 @@ export default function Regions() {
                     <span className="num font-bold text-brand-600 dark:text-brand-400">{pct}%</span>
                   </div>
                   <div className="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                    <div className="h-full rounded-full bg-gradient-to-l from-brand-500 to-cyan-400 transition-all" style={{ width: `${pct}%` }} />
+                    <div className="h-full rounded-full bg-brand-500" style={{ width: `${pct}%` }} />
                   </div>
                 </div>
-                <div className="mt-4 flex items-center justify-end text-xs font-bold text-brand-600 opacity-0 transition group-hover:opacity-100 dark:text-brand-400">
+                <div className="mt-4 flex items-center justify-end text-xs font-bold text-brand-600 dark:text-brand-400">
                   عرض المظلات <ChevronLeft className="h-4 w-4" />
                 </div>
               </div>
@@ -132,14 +136,14 @@ export default function Regions() {
             <button className="btn btn-soft" onClick={() => setEdit(null)}>
               إلغاء
             </button>
-            <button className="btn btn-primary" disabled={!edit?.name.trim()} onClick={save}>
+            <button className="btn btn-primary" disabled={busy || !edit?.name.trim()} onClick={save}>
               حفظ
             </button>
           </>
         }
       >
         <Field label="اسم القاطع">
-          <Input autoFocus value={edit?.name || ''} onChange={(e) => setEdit((s) => s && { ...s, name: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && save()} />
+          <Input autoFocus value={edit?.name || ''} onChange={(e) => setEdit((s) => s && { ...s, name: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && !e.repeat && save()} />
         </Field>
       </Modal>
     </div>

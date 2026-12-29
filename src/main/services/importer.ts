@@ -1,7 +1,7 @@
 import fs from 'fs'
 import * as XLSX from 'xlsx'
 import type { Database } from 'sql.js'
-import { all, get, run, tx, nowStamp, openTemp } from '../db'
+import { all, get, run, tx, txUnchecked, nowStamp, openTemp } from '../db'
 import { AppError, requirePerm } from './session'
 import { normalizeDate } from './rules'
 import { readBackupFile } from '../backup'
@@ -51,7 +51,8 @@ export async function importLegacy(file: string): Promise<ImportSummary> {
     if (!rows(old, "SELECT name FROM sqlite_master WHERE type='table' AND name='stores'").length)
       throw new AppError('الملف لا يحتوي على بيانات صالحة من المنظومة')
 
-    return tx(() => {
+    // النظام القديم كان يقبل مراجع يتيمة (دفعة لمتجر محذوف مثلاً)، فتُستورد كما هي دون فحص المفاتيح الأجنبية
+    return txUnchecked(() => {
       for (const t of [
         'incomes',
         'expenses',
@@ -98,6 +99,20 @@ export async function importLegacy(file: string): Promise<ImportSummary> {
       const oldIncomes = rows(old, 'SELECT * FROM incomes')
       const usedIncome = new Set<number>()
       const storeCode = new Map(stores.map((s) => [num(s.id), String(s.code)]))
+      // فهرسة قيود الإيراد حسب (المبلغ، الشهر/السنة المذكورين في السبب) بترتيبها الأصلي،
+      // فيُبحث عن قيد كل دفعة في مجموعة صغيرة بدل مسح كل القيود لكل دفعة (كان: دفعات × قيود).
+      const incomeIndex = new Map<string, Row[]>()
+      for (const i of oldIncomes) {
+        const reason = String(i.reason || '')
+        const keys = new Set<string>()
+        for (const m of reason.matchAll(/عن شهر (\d+)\/(\d+)/g))
+          for (let n = 1; n <= m[2].length; n++) keys.add(`${num(i.amount)}|${m[1]}/${m[2].slice(0, n)}`)
+        for (const k of keys) {
+          const list = incomeIndex.get(k)
+          if (list) list.push(i)
+          else incomeIndex.set(k, [i])
+        }
+      }
       const payments = rows(old, 'SELECT * FROM payments')
       for (const p of payments) {
         const pid = run(
@@ -106,12 +121,9 @@ export async function importLegacy(file: string): Promise<ImportSummary> {
           [num(p.id), num(p.store_id), p.tenant_id == null ? null : num(p.tenant_id), num(p.year), num(p.month), num(p.amount), str(p.note), str(p.receipt_number), stamp(p.created_at)]
         ).lastId
         const code = storeCode.get(num(p.store_id))
-        const match = oldIncomes.find(
-          (i) =>
-            !usedIncome.has(num(i.id)) &&
-            num(i.amount) === num(p.amount) &&
-            String(i.reason || '').includes(`للمتجر رقم ${code}`) &&
-            String(i.reason || '').includes(`عن شهر ${num(p.month)}/${num(p.year)}`)
+        const needle = `للمتجر رقم ${code}`
+        const match = (incomeIndex.get(`${num(p.amount)}|${num(p.month)}/${num(p.year)}`) || []).find(
+          (i) => !usedIncome.has(num(i.id)) && String(i.reason || '').includes(needle)
         )
         if (match) {
           usedIncome.add(num(match.id))
@@ -226,9 +238,9 @@ const COL_ALIASES: Record<string, string> = {
  * استيراد من Excel: ورقة لكل جدول (regions / stores / tenants أو أسماؤها بالعربية).
  * يقبل إما المعرّفات (region_id, store_id) أو الأسماء (المنطقة، رقم المتجر).
  */
-export function importExcel(file: string): { regions: number; stores: number; tenants: number; skipped: number } {
+export async function importExcel(file: string): Promise<{ regions: number; stores: number; tenants: number; skipped: number }> {
   requirePerm('settings', 'edit')
-  const wb = XLSX.read(fs.readFileSync(file), { type: 'buffer', cellDates: true })
+  const wb = XLSX.read(await fs.promises.readFile(file), { type: 'buffer', cellDates: true })
   const counts = { regions: 0, stores: 0, tenants: 0, skipped: 0 }
   const sheets: Record<string, Row[]> = {}
   for (const name of wb.SheetNames) {
@@ -240,8 +252,9 @@ export function importExcel(file: string): { regions: number; stores: number; te
   }
   if (!Object.keys(sheets).length) throw new AppError('لم يتم العثور على أوراق باسم regions أو stores أو tenants (أو القواطع/المظلات/المستأجرين)')
 
+  // معرّف منطقة غير موجود ⇒ -1 (لا يطابق شيئاً) فيُترك الصف، بدل إفشال الاستيراد كله أو إدخال سجل يتيم
   const regionId = (r: Row): number | null => {
-    if (r.region_id != null) return num(r.region_id)
+    if (r.region_id != null) return get('SELECT 1 FROM regions WHERE id = ?', [num(r.region_id)]) ? num(r.region_id) : -1
     const name = str(r.region)?.trim()
     if (!name) return null
     const ex = get<{ id: number }>('SELECT id FROM regions WHERE name = ?', [name])
@@ -261,7 +274,7 @@ export function importExcel(file: string): { regions: number; stores: number; te
     for (const s of sheets.stores || []) {
       const rid = regionId(s)
       const code = str(s.code) ? toLatinDigits(String(s.code)).trim() : null
-      if (!rid || !code) {
+      if (!rid || rid < 0 || !code) {
         counts.skipped++
         continue
       }
@@ -279,7 +292,7 @@ export function importExcel(file: string): { regions: number; stores: number; te
         const st = get<{ id: number }>('SELECT id FROM stores WHERE code = ? AND (? IS NULL OR region_id = ?)', [toLatinDigits(String(t.code)).trim(), rid, rid])
         sid = st?.id ?? null
       }
-      if (!name || sid == null || get('SELECT 1 FROM tenants WHERE store_id = ?', [sid])) {
+      if (!name || sid == null || !get('SELECT 1 FROM stores WHERE id = ?', [sid]) || get('SELECT 1 FROM tenants WHERE store_id = ?', [sid])) {
         counts.skipped++
         continue
       }

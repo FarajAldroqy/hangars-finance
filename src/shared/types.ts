@@ -80,6 +80,30 @@ export interface Payment {
   region_name?: string | null
 }
 
+/** صفحة واحدة من قائمة طويلة + العدد الكلي (التقسيم يتم في قاعدة البيانات) */
+export interface Paged<T> {
+  rows: T[]
+  total: number
+  page: number
+}
+
+export interface PaymentFilter {
+  year?: number | null
+  month?: number | null
+  region_id?: number | null
+  store_id?: number | null
+  /** عن شهر الإيجار أو حسب تاريخ الدفع */
+  by?: 'rent' | 'paid'
+  /** نص البحث: اسم المستأجر أو رقم المتجر أو رقم الإيصال */
+  q?: string
+}
+
+export interface PaymentsSummary {
+  total: number
+  sum: number
+  receipts: number
+}
+
 export interface PayRequest {
   store_id: number
   items: { year: number; month: number; amount: number; penalty: number }[]
@@ -91,6 +115,41 @@ export interface MoneyEntry {
   amount: number
   reason: string
   created_at: string
+}
+
+export interface TreasuryEntry extends MoneyEntry {
+  /** 1 = قيد يدوي يمكن حذفه من الخزينة مباشرة */
+  manual: number
+}
+
+export interface TreasurySummary {
+  balance: number
+  income_total: number
+  expense_total: number
+  income_count: number
+  expense_count: number
+}
+
+export interface DateFilter {
+  year?: number | null
+  month?: number | null
+  day?: number | null
+}
+
+/** فلتر الخزينة: فترة (سنة/شهر/يوم أو من–إلى) وقاطع */
+export interface TreasuryFilter extends DateFilter {
+  /** فترة مخصصة YYYY-MM-DD (تتقدّم على السنة/الشهر/اليوم)، الطرفان داخلان */
+  from?: string | null
+  to?: string | null
+  /** القاطع: قيود الدفعات (عبر المظلة) وقيود الجباية. القيود اليدوية والرواتب لا تتبع قاطعاً */
+  region_id?: number | null
+}
+
+export interface DailyFilter {
+  year?: number | null
+  month?: number | null
+  region_id?: number | null
+  type?: 'all' | 'income' | 'expense'
 }
 
 export interface DailyRow {

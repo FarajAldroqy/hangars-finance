@@ -62,6 +62,30 @@ export function countDebts(s: StatusInput, current = nowYm()): number {
   return n
 }
 
+/**
+ * نفس computeStatus لكن من أعداد مجمّعة تحسبها قاعدة البيانات، بدل تحميل كل الدفعات للذاكرة:
+ *  paidTarget = هل الشهر المطلوب مدفوع، paidBefore = عدد الشهور المدفوعة في [بداية العقد، الشهر المطلوب)
+ */
+export function statusFromCounts(
+  target: number,
+  hasTenant: boolean,
+  startIdx: number | null,
+  paidTarget: boolean,
+  paidBefore: number,
+  now = new Date()
+): StoreStatus {
+  if (!hasTenant || startIdx === null) return 'vacant'
+  if (target < startIdx) return 'future'
+  if (paidTarget) return paidBefore >= target - startIdx ? 'paid' : 'partial'
+  return isOverdue(target, startIdx, now) ? 'late' : 'unpaid'
+}
+
+/** نفس countDebts من عدد الشهور المدفوعة في [بداية العقد، الشهر الحالي] */
+export function debtsFromCounts(hasTenant: boolean, startIdx: number | null, paidUntilNow: number, current = nowYm()): number {
+  if (!hasTenant || startIdx === null || current < startIdx) return 0
+  return Math.max(0, current - startIdx + 1 - paidUntilNow)
+}
+
 /** الشهور المستحقة غير المدفوعة + عدد من الشهور القادمة للسداد المسبق */
 export function dueMonths(rent: number, s: StatusInput, aheadMonths = 12, now = new Date()): DueMonth[] {
   if (!s.hasTenant || s.startIdx === null) return []

@@ -26,15 +26,12 @@ export default function Login() {
   }
 
   return (
-    <div className="relative flex h-full overflow-hidden bg-slate-50 dark:bg-slate-950">
+    <div className="relative flex min-h-screen bg-slate-50 dark:bg-slate-950">
       {/* الجانب الزخرفي */}
       <div className="relative hidden flex-1 overflow-hidden bg-gradient-to-br from-brand-600 via-brand-700 to-brand-950 lg:block">
-        <div className="absolute -start-24 -top-24 h-96 w-96 rounded-full bg-white/10 blur-3xl" />
-        <div className="absolute -bottom-32 end-0 h-[28rem] w-[28rem] rounded-full bg-cyan-400/20 blur-3xl" />
-        <div className="absolute inset-0 opacity-[0.07]" style={{ backgroundImage: 'radial-gradient(circle at 1px 1px, white 1px, transparent 0)', backgroundSize: '28px 28px' }} />
-        <div className="relative flex h-full flex-col justify-between p-14 text-white">
+        <div className="relative flex h-full min-h-screen flex-col justify-between p-10 text-white xl:p-14">
           <div className="flex items-center gap-3">
-            <div className="grid h-12 w-12 place-items-center rounded-2xl bg-white/15 backdrop-blur">
+            <div className="grid h-12 w-12 place-items-center rounded-2xl bg-white/15">
               <Building2 className="h-6 w-6" />
             </div>
             <div className="text-lg font-bold">{settings?.office_name}</div>
@@ -56,7 +53,7 @@ export default function Login() {
         <button className="btn btn-ghost btn-icon absolute end-5 top-5" onClick={() => setTheme(dark ? 'light' : 'dark')}>
           {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
         </button>
-        <form onSubmit={submit} className="pop-in w-full max-w-sm">
+        <form onSubmit={submit} className="w-full max-w-sm">
           <div className="mb-8">
             <div className="mb-5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-xl shadow-brand-600/30 lg:hidden">
               <Building2 className="h-7 w-7" />

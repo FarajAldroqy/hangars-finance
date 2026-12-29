@@ -3,26 +3,30 @@ import { KeyRound } from 'lucide-react'
 import { toast } from 'sonner'
 import { Field, Input, Modal } from './ui'
 import { tryApi } from '@/lib/api'
+import { useBusy } from '@/lib/hooks'
 
 export function ChangePasswordDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [oldP, setOld] = useState('')
   const [newP, setNew] = useState('')
   const [rep, setRep] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [busy, runBusy] = useBusy()
 
-  const save = async () => {
-    if (newP !== rep) return toast.error('كلمتا المرور غير متطابقتين')
-    setBusy(true)
-    const ok = await tryApi('auth:changePassword', oldP, newP)
-    setBusy(false)
-    if (ok !== undefined) {
-      toast.success('تم تغيير كلمة المرور')
-      setOld('')
-      setNew('')
-      setRep('')
-      onClose()
-    }
-  }
+  const save = () =>
+    runBusy(async () => {
+      if (!oldP || !newP) return
+      if (newP !== rep) {
+        toast.error('كلمتا المرور غير متطابقتين')
+        return
+      }
+      const ok = await tryApi('auth:changePassword', oldP, newP)
+      if (ok !== undefined) {
+        toast.success('تم تغيير كلمة المرور')
+        setOld('')
+        setNew('')
+        setRep('')
+        onClose()
+      }
+    })
 
   return (
     <Modal
@@ -50,7 +54,7 @@ export function ChangePasswordDialog({ open, onClose }: { open: boolean; onClose
           <Input type="password" value={newP} onChange={(e) => setNew(e.target.value)} />
         </Field>
         <Field label="تأكيد كلمة المرور الجديدة">
-          <Input type="password" value={rep} onChange={(e) => setRep(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
+          <Input type="password" value={rep} onChange={(e) => setRep(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !e.repeat && save()} />
         </Field>
       </div>
     </Modal>

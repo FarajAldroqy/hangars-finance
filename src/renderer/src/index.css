@@ -8,24 +8,38 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+  قواعد الأداء والاعتمادية في هذه الواجهة (ويندوز أولاً):
+  1) الصفحة نفسها هي حاوية التمرير الوحيدة. لا صناديق تمرير داخلية بارتفاعات محسوبة
+     (كانت تتعارض مع تمرير الصفحة على الشاشات الصغيرة فيتعذّر الوصول لآخر الجدول).
+     تمرير الصفحة يعالجه Chromium دائماً على كرت الشاشة مباشرة فيبقى سلساً.
+  2) لا backdrop-filter ولا خلفيات شبه شفافة على عناصر ثابتة/لاصقة: تُجبر المتصفح على
+     إعادة رسم الصفحة مع كل حركة تمرير.
+  3) أشرطة تمرير بالحجم العادي وبلون واضح (الرفيعة الشفافة صعبة الإمساك بالفأرة).
+  4) الجداول الطويلة تُعرض صفحةً صفحة (انظر Pager في components/ui.tsx).
+*/
 @layer base {
-  :root { color-scheme: light; }
-  html.dark { color-scheme: dark; }
-  html, body, #root { height: 100%; }
+  :root { color-scheme: light; scrollbar-color: #94a3b8 #e9eef4; }
+  html.dark { color-scheme: dark; scrollbar-color: #64748b #0b1220; }
+  html { height: 100%; scrollbar-gutter: stable; }
+  /* نافذة حوار مفتوحة: يتوقف تمرير الصفحة خلفها (المكان المحجوز للشريط يمنع اهتزاز المحتوى) */
+  html.modal-open { overflow: hidden; }
+  body, #root { min-height: 100vh; }
   body {
     @apply bg-slate-50 text-slate-800 antialiased dark:bg-slate-950 dark:text-slate-200;
     font-feature-settings: 'tnum';
   }
-  * { scrollbar-width: thin; scrollbar-color: rgb(148 163 184 / .5) transparent; }
   ::selection { @apply bg-brand-200 text-brand-950; }
   input[type='number']::-webkit-inner-spin-button { opacity: .4; }
 }
 
 @layer components {
   .card { @apply rounded-2xl border border-slate-200/80 bg-white shadow-soft dark:border-slate-800 dark:bg-slate-900; }
+  /* بطاقة تحوي جدولاً: تتسع مع الجدول إن كان أعرض من النافذة فيُمرَّر أفقياً بشريط الصفحة */
+  .card-table { min-width: min-content; }
   .btn {
     @apply inline-flex h-10 select-none items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 text-sm font-semibold
-      transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50 disabled:pointer-events-none disabled:opacity-50 active:scale-[.98];
+      transition-colors duration-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50 disabled:pointer-events-none disabled:opacity-50;
   }
   .btn-sm { @apply h-8 rounded-lg px-3 text-xs; }
   .btn-primary { @apply bg-brand-600 text-white shadow-sm shadow-brand-600/20 hover:bg-brand-700; }
@@ -38,28 +52,35 @@
 
   .input {
     @apply h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 placeholder:text-slate-400
-      transition focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/10
+      focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/10
       disabled:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 dark:disabled:bg-slate-800;
   }
   select.input { @apply cursor-pointer pe-8; }
   .label { @apply mb-1.5 block text-xs font-semibold text-slate-500 dark:text-slate-400; }
 
-  .table-wrap { @apply overflow-auto; }
+  /* غلاف الجدول لم يعد حاوية تمرير: التمرير للصفحة كلها */
+  .table-wrap { @apply w-full; }
   .tbl { @apply w-full border-separate border-spacing-0 text-sm; }
+  /* رأس الجدول يلتصق بأعلى النافذة أثناء التمرير — بخلفية معتمة تماماً */
   .tbl thead th {
-    @apply sticky top-0 z-10 border-b border-slate-200 bg-slate-50/95 px-4 py-3 text-start text-xs font-bold text-slate-500 backdrop-blur
-      dark:border-slate-800 dark:bg-slate-900/95 dark:text-slate-400;
+    @apply sticky top-0 z-10 whitespace-nowrap border-b border-slate-200 bg-slate-50 px-3 py-3 text-start text-xs font-bold text-slate-500
+      dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400 xl:px-4;
   }
-  .tbl tbody td { @apply border-b border-slate-100 px-4 py-3 dark:border-slate-800/70; }
-  .tbl tbody tr { @apply transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-800/40; }
+  .tbl tbody td { @apply border-b border-slate-100 px-3 py-2.5 dark:border-slate-800/70 xl:px-4; }
+  /* الأرقام والتواريخ لا تنكسر على سطرين عند ضيق النافذة */
+  .tbl td.num { @apply whitespace-nowrap; }
+  .tbl tbody tr:hover { @apply bg-slate-50 dark:bg-slate-800/40; }
   .tbl tbody tr.selected { @apply bg-brand-50 dark:bg-brand-500/10; }
-  .tbl tfoot td { @apply border-t border-slate-200 bg-slate-50 px-4 py-3 font-bold dark:border-slate-800 dark:bg-slate-900; }
+  .tbl tfoot td { @apply border-t border-slate-200 bg-slate-50 px-3 py-3 font-bold dark:border-slate-800 dark:bg-slate-900 xl:px-4; }
 
   .badge { @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold; }
   .num { font-variant-numeric: tabular-nums; }
 }
 
-.fade-in { animation: fadeIn .18s ease-out; }
-.pop-in { animation: popIn .18s cubic-bezier(.2,.9,.3,1.2); }
-@keyframes fadeIn { from { opacity: 0 } to { opacity: 1 } }
-@keyframes popIn { from { opacity: 0; transform: translateY(8px) scale(.98) } to { opacity: 1; transform: none } }
+/* أُبقي على الأسماء القديمة دون حركة: المؤثرات الحركية على صفحات كاملة تُثقل الأجهزة الضعيفة */
+.fade-in, .pop-in { animation: none; }
+
+/* احترام إعداد ويندوز "إيقاف المؤثرات الحركية" */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; }
+}

@@ -1,7 +1,7 @@
 import { all, get, run, scalar, tx, nowStamp } from '../db'
 import { AppError, requirePerm } from './session'
-import { computeStatus, countDebts, normalizeDate, nowYm, parseDate, ym, type StatusInput } from './rules'
-import type { Region, StoreRow, Tenant } from '@shared/types'
+import { debtsFromCounts, normalizeDate, nowYm, parseDate, statusFromCounts, ym, type StatusInput } from './rules'
+import type { Region, StoreRow, StoreStatus, Tenant } from '@shared/types'
 import { toLatinDigits } from '@shared/format'
 
 // ---------------------------------------------------------------- Regions
@@ -39,9 +39,14 @@ export function updateRegion(id: number, name: string): void {
 
 export function deleteRegion(id: number): void {
   requirePerm('regions', 'delete')
+  // حذف جماعي بعبارات قليلة (بدل خمس عبارات لكل متجر) مع كل ما يتبع متاجر المنطقة
+  const inRegion = '(SELECT id FROM stores WHERE region_id = ?)'
   tx(() => {
-    const storeIds = all<{ id: number }>('SELECT id FROM stores WHERE region_id = ?', [id]).map((r) => r.id)
-    for (const sid of storeIds) purgeStore(sid)
+    run(`DELETE FROM incomes WHERE payment_id IN (SELECT id FROM payments WHERE store_id IN ${inRegion})`, [id])
+    run(`DELETE FROM payments WHERE store_id IN ${inRegion}`, [id])
+    run(`DELETE FROM receipts WHERE store_id IN ${inRegion}`, [id])
+    run(`DELETE FROM tenants WHERE store_id IN ${inRegion}`, [id])
+    run('DELETE FROM stores WHERE region_id = ?', [id])
     run('DELETE FROM regions WHERE id = ?', [id])
   })
 }
@@ -64,22 +69,60 @@ interface RawStore {
   contract_start: string | null
 }
 
-/** خريطة: store_id -> مجموعة فهارس الشهور المدفوعة للمستأجر الحالي */
-function paidMap(where: string, params: (number | string)[]): Map<number, Set<number>> {
-  const rows = all<{ store_id: number; year: number; month: number }>(
-    `SELECT p.store_id, p.year, p.month
-     FROM payments p
-     JOIN stores s ON s.id = p.store_id
-     JOIN tenants t ON t.store_id = s.id AND t.id = p.tenant_id
-     WHERE ${where}`,
+/** أعداد مجمّعة لكل متجر عن دفعات مستأجره الحالي — تحسبها قاعدة البيانات */
+interface PaidAgg {
+  /** فهرس شهر بداية العقد كما حسبته SQL (للتحقق من تطابقه مع parseDate) */
+  sidx: number
+  paid_target: number
+  paid_before: number
+  paid_now: number
+}
+
+/**
+ * بدل تحميل كل دفعات المنطقة إلى الذاكرة (عشرات الآلاف من الصفوف في كل فتح للصفحة)،
+ * تحسب SQLite لكل متجر: هل الشهر المطلوب مدفوع، وكم شهراً مدفوعاً قبله، وكم حتى الشهر الحالي.
+ */
+function paidAgg(target: number, cur: number, scope: { regionId?: number | null; storeId?: number | null }): Map<number, PaidAgg> {
+  const params: number[] = [target, cur]
+  let where = ''
+  if (scope.storeId) {
+    where = 'WHERE t.store_id = ?3'
+    params.push(scope.storeId)
+  } else if (scope.regionId) {
+    where = 'WHERE t.store_id IN (SELECT id FROM stores WHERE region_id = ?3)'
+    params.push(scope.regionId)
+  }
+  const rows = all<PaidAgg & { store_id: number }>(
+    `SELECT store_id, sidx,
+            SUM(pidx = ?1) AS paid_target,
+            SUM(pidx >= sidx AND pidx < ?1) AS paid_before,
+            SUM(pidx >= sidx AND pidx <= ?2) AS paid_now
+     FROM (
+       SELECT t.store_id AS store_id,
+              CAST(SUBSTR(t.created_at, 1, 4) AS INTEGER) * 12 + CAST(SUBSTR(t.created_at, 6) AS INTEGER) - 1 AS sidx,
+              p.year * 12 + p.month - 1 AS pidx
+       FROM tenants t
+       JOIN payments p ON p.store_id = t.store_id AND p.tenant_id = t.id
+       ${where}
+     )
+     GROUP BY store_id`,
     params
   )
-  const m = new Map<number, Set<number>>()
-  for (const r of rows) {
-    if (!m.has(r.store_id)) m.set(r.store_id, new Set())
-    m.get(r.store_id)!.add(ym(r.year, r.month))
-  }
+  const m = new Map<number, PaidAgg>()
+  for (const r of rows) m.set(r.store_id, r)
   return m
+}
+
+/** حساب دقيق لمتجر واحد عندما يكون تاريخ بداية العقد بصيغة غير معتادة */
+function exactAgg(storeId: number, tenantId: number, startIdx: number, target: number, cur: number): PaidAgg {
+  const r = get<Omit<PaidAgg, 'sidx'>>(
+    `SELECT COALESCE(SUM(year * 12 + month - 1 = ?3), 0) AS paid_target,
+            COALESCE(SUM(year * 12 + month - 1 >= ?4 AND year * 12 + month - 1 < ?3), 0) AS paid_before,
+            COALESCE(SUM(year * 12 + month - 1 >= ?4 AND year * 12 + month - 1 <= ?5), 0) AS paid_now
+     FROM payments WHERE store_id = ?1 AND tenant_id = ?2`,
+    [storeId, tenantId, target, startIdx, cur]
+  )
+  return { sidx: startIdx, paid_target: r?.paid_target || 0, paid_before: r?.paid_before || 0, paid_now: r?.paid_now || 0 }
 }
 
 export function statusInput(raw: { tenant_id: number | null; contract_start: string | null }, paid?: Set<number>): StatusInput {
@@ -98,40 +141,69 @@ const STORE_SELECT = `
   JOIN regions r ON r.id = s.region_id
   LEFT JOIN tenants t ON t.store_id = s.id`
 
-function decorate(rows: RawStore[], paid: Map<number, Set<number>>, year?: number, month?: number): StoreRow[] {
-  const target = year && month ? ym(year, month) : nowYm()
-  const now = new Date()
-  return rows.map((r) => {
-    const input = statusInput(r, paid.get(r.id))
-    return {
-      ...r,
-      status: computeStatus(target, input, now),
-      debt_months: countDebts(input)
-    }
-  })
+type StatusRow = { id: number; tenant_id: number | null; contract_start: string | null }
+
+function statusOf(r: StatusRow, agg: Map<number, PaidAgg>, target: number, cur: number, now: Date): { status: StoreStatus; debt_months: number } {
+  const hasTenant = r.tenant_id != null
+  const p = parseDate(r.contract_start)
+  const startIdx = p ? ym(p.y, p.m) : null
+  let a = agg.get(r.id)
+  if (a && hasTenant && startIdx !== null && a.sidx !== startIdx) a = exactAgg(r.id, r.tenant_id!, startIdx, target, cur)
+  return {
+    status: statusFromCounts(target, hasTenant, startIdx, !!a?.paid_target, a?.paid_before ?? 0, now),
+    debt_months: debtsFromCounts(hasTenant, startIdx, a?.paid_now ?? 0, cur)
+  }
 }
+
+function decorate(rows: RawStore[], agg: Map<number, PaidAgg>, target: number, cur: number): StoreRow[] {
+  const now = new Date()
+  return rows.map((r) => ({ ...r, ...statusOf(r, agg, target, cur, now) }))
+}
+
+/** أعداد المتاجر حسب حالتها في شهر معيّن — للوحة التحكم (استخدام داخلي: الصلاحية تُفحص عند المستدعي) */
+export function statusCounts(target: number): { status: Record<StoreStatus, number>; stores: number; rented: number } {
+  const cur = nowYm()
+  const now = new Date()
+  const rows = all<StatusRow>(
+    `SELECT s.id, t.id AS tenant_id, t.created_at AS contract_start FROM stores s LEFT JOIN tenants t ON t.store_id = s.id`
+  )
+  const agg = paidAgg(target, cur, {})
+  const status: Record<StoreStatus, number> = { paid: 0, partial: 0, unpaid: 0, late: 0, vacant: 0, future: 0 }
+  let rented = 0
+  for (const r of rows) {
+    if (r.tenant_id != null) rented++
+    status[statusOf(r, agg, target, cur, now).status]++
+  }
+  return { status, stores: rows.length, rented }
+}
+
+// Collator واحد يُعاد استخدامه: localeCompare مع خيارات ينشئ كائناً جديداً في كل مقارنة
+const AR_NUMERIC = new Intl.Collator('ar', { numeric: true })
+const AR = new Intl.Collator('ar')
 
 function codeSort(a: StoreRow, b: StoreRow): number {
   const na = parseInt(a.code, 10)
   const nb = parseInt(b.code, 10)
   if (!isNaN(na) && !isNaN(nb) && na !== nb) return na - nb
-  return a.code.localeCompare(b.code, 'ar', { numeric: true })
+  return AR_NUMERIC.compare(a.code, b.code)
 }
 
 export function listStores(regionId: number | null, year?: number, month?: number): StoreRow[] {
   requirePerm('stores')
+  const cur = nowYm()
+  const target = year && month ? ym(year, month) : cur
   const rows = regionId
     ? all<RawStore>(`${STORE_SELECT} WHERE s.region_id = ?`, [regionId])
     : all<RawStore>(STORE_SELECT)
-  const paid = regionId ? paidMap('s.region_id = ?', [regionId]) : paidMap('1=1', [])
-  return decorate(rows, paid, year, month).sort(codeSort)
+  return decorate(rows, paidAgg(target, cur, { regionId }), target, cur).sort(codeSort)
 }
 
 export function getStore(id: number): StoreRow | undefined {
   requirePerm('stores')
   const r = get<RawStore>(`${STORE_SELECT} WHERE s.id = ?`, [id])
   if (!r) return undefined
-  return decorate([r], paidMap('s.id = ?', [id]))[0]
+  const cur = nowYm()
+  return decorate([r], paidAgg(cur, cur, { storeId: id }), cur, cur)[0]
 }
 
 export function createStore(regionId: number, code: string, rent: number): number {
@@ -183,6 +255,11 @@ export function listTenants(regionId: number | null): Tenant[] {
   return regionId
     ? all<Tenant>(`${TENANT_SELECT} WHERE s.region_id = ? ORDER BY t.full_name`, [regionId])
     : all<Tenant>(`${TENANT_SELECT} ORDER BY t.full_name`)
+}
+
+export function getTenant(id: number): Tenant | undefined {
+  requirePerm('tenants')
+  return get<Tenant>(`${TENANT_SELECT} WHERE t.id = ?`, [id])
 }
 
 export interface TenantInput {
@@ -261,5 +338,5 @@ export function vacantStores(regionId: number | null): { id: number; code: strin
      WHERE t.id IS NULL ${where}`,
     regionId ? [regionId] : []
   )
-  return rows.sort((a, b) => a.region_name.localeCompare(b.region_name, 'ar') || a.code.localeCompare(b.code, 'ar', { numeric: true }))
+  return rows.sort((a, b) => AR.compare(a.region_name, b.region_name) || AR_NUMERIC.compare(a.code, b.code))
 }

@@ -1,8 +1,10 @@
 name: Build Windows installer
 
-# - الدفع إلى main: يبني نسخة برقم جديد (1.0.<رقم التشغيل>) وينشرها كإصدار،
-#   فيكتشفها البرنامج المثبّت ويحدّث نفسه تلقائياً.
+# - الدفع إلى main: يشغّل الاختبارات على ويندوز، ثم يبني نسخة برقم جديد (1.0.<رقم التشغيل>) وينشرها
+#   كإصدار، فيكتشفها البرنامج المثبّت ويحدّث نفسه تلقائياً. إن فشل اختبار واحد لا يُبنى ولا يُنشر شيء.
 # - الدفع إلى أي فرع آخر: بناء للتجربة فقط بدون نشر (حتى لا تصل نسخ غير نهائية للأجهزة).
+#   المثبّت التجريبي يُحمَّل من صفحة التشغيل (Artifacts)، ورقمه 1.0.<رقم التشغيل>-beta: بهذا الرقم
+#   لا يستبدل نفسه بالإصدار المنشور الأقدم منه، ويتحدّث تلقائياً إلى أول إصدار يُنشر بعده.
 
 on:
   push:
@@ -28,9 +30,22 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      # منطق العمل + الحفظ والاسترجاع والنسخ الاحتياطي والترقية من ملفات الإصدار السابق
+      - name: Tests
+        run: npm test
+
+      # ملفات الاختبار المبنية (out/test) لا تدخل في المثبّت
+      - name: Remove test bundles
+        shell: bash
+        run: rm -rf out/test
+
       - name: Set version number
         if: github.ref == 'refs/heads/main'
         run: npm version "1.0.${{ github.run_number }}" --no-git-tag-version
+
+      - name: Set trial version number (other branches)
+        if: github.ref != 'refs/heads/main'
+        run: npm version "1.0.${{ github.run_number }}-beta" --no-git-tag-version
 
       - name: Build installer (.exe)
         run: npx electron-vite build
@@ -44,3 +59,13 @@ jobs:
       - name: Package only (other branches)
         if: github.ref != 'refs/heads/main'
         run: npx electron-builder --win --publish never
+
+      - name: Upload trial installer (other branches)
+        if: github.ref != 'refs/heads/main'
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: HangarsFinance-trial-installer
+          path: dist/*.exe
+          if-no-files-found: warn
+          retention-days: 7

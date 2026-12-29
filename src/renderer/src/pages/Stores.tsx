@@ -2,11 +2,11 @@ import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowRight, Store, Plus, Printer, CreditCard, History, UserPlus, Pencil, Trash2, MoreVertical, UserCog } from 'lucide-react'
 import { toast } from 'sonner'
-import { useApi, currentYm } from '@/lib/hooks'
+import { useApi, useBusy, useDebounced, usePagination, currentYm } from '@/lib/hooks'
 import { useAuth } from '@/lib/auth'
 import { tryApi } from '@/lib/api'
 import { printTable } from '@/lib/print'
-import { clsx, confirm, Empty, Loading, Modal, MonthSelect, PageHeader, SearchBox, Segmented, StatusBadge, STATUS_META, YearSelect, Field } from '@/components/ui'
+import { clsx, confirm, Empty, Loading, Modal, MonthSelect, PageHeader, Pager, SearchBox, Segmented, StatusBadge, STATUS_META, YearSelect, Field } from '@/components/ui'
 import { HistoryDialog, PayDialog, StoreDialog, TenantDialog } from '@/components/StoreDialogs'
 import { AR_MONTHS, money, normalizeArabic } from '@shared/format'
 import type { Region, StoreRow, Tenant } from '@shared/types'
@@ -50,18 +50,31 @@ export default function Stores() {
     return c
   }, [data])
 
+  // نص البحث يُجهَّز مرة واحدة لكل متجر عند تحميل البيانات (لا عند كل حرف)،
+  // والبحث نفسه يُؤجَّل لحظة حتى يتوقف المستخدم عن الكتابة
+  const dq = useDebounced(q, 200)
+  const indexed = useMemo(
+    () => (data || []).map((s) => ({ s, key: `${normalizeArabic(s.code)}\n${normalizeArabic(s.tenant_name || '')}\n${s.tenant_phone || ''}` })),
+    [data]
+  )
   const list = useMemo(() => {
-    const nq = normalizeArabic(q)
-    return (data || []).filter((s) => {
-      if (filter === 'rented' && !s.tenant_id) return false
-      if (filter === 'vacant' && s.tenant_id) return false
-      if (filter === 'late' && s.status !== 'late') return false
-      if (filter === 'unpaid' && s.status !== 'unpaid') return false
-      if (filter === 'paid' && s.status !== 'paid' && s.status !== 'partial') return false
-      if (nq && !normalizeArabic(s.code).includes(nq) && !normalizeArabic(s.tenant_name || '').includes(nq) && !(s.tenant_phone || '').includes(nq)) return false
-      return true
-    })
-  }, [data, q, filter])
+    const nq = normalizeArabic(dq)
+    const out: StoreRow[] = []
+    for (const { s, key } of indexed) {
+      if (filter === 'rented' && !s.tenant_id) continue
+      if (filter === 'vacant' && s.tenant_id) continue
+      if (filter === 'late' && s.status !== 'late') continue
+      if (filter === 'unpaid' && s.status !== 'unpaid') continue
+      if (filter === 'paid' && s.status !== 'paid' && s.status !== 'partial') continue
+      if (nq && !key.includes(nq)) continue
+      out.push(s)
+    }
+    return out
+  }, [indexed, dq, filter])
+  const rentTotal = useMemo(() => list.reduce((a, s) => a + (s.tenant_id ? s.rent_amount : 0), 0), [list])
+  // تُرسم صفحة واحدة فقط من القائمة
+  const pg = usePagination(list, `${regionId}|${dq}|${filter}`)
+  const [busy, runBusy] = useBusy()
 
   const tenantOf = (s: StoreRow): Tenant => ({
     id: s.tenant_id!,
@@ -77,9 +90,9 @@ export default function Stores() {
   })
 
   const openTenantEdit = async (s: StoreRow) => {
-    // نجلب البيانات الكاملة (البريد والصفة) قبل التعديل
-    const all = await tryApi<Tenant[]>('tenants:list', regionId)
-    setTenantDlg({ store: s, tenant: all?.find((t) => t.id === s.tenant_id) || tenantOf(s) })
+    // نجلب بيانات هذا المستأجر الكاملة (البريد والصفة) قبل التعديل — لا قائمة مستأجري المنطقة كلها
+    const t = await tryApi<Tenant | null>('tenants:get', s.tenant_id)
+    setTenantDlg({ store: s, tenant: t || tenantOf(s) })
   }
 
   const removeTenant = async (s: StoreRow) => {
@@ -103,11 +116,13 @@ export default function Stores() {
       )
     })
     if (!ok) return
-    if (hasData) await tryApi('print:storeArchive', s.id)
-    if ((await tryApi('stores:delete', s.id)) !== undefined) {
-      toast.success('تم حذف المظلة')
-      reload()
-    }
+    await runBusy(async () => {
+      if (hasData) await tryApi('print:storeArchive', s.id)
+      if ((await tryApi('stores:delete', s.id)) !== undefined) {
+        toast.success('تم حذف المظلة')
+        reload()
+      }
+    })
   }
 
   const printList = () => {
@@ -144,7 +159,7 @@ export default function Stores() {
   ]
 
   return (
-    <div className="fade-in" onClick={() => setMenu(null)}>
+    <div onClick={() => setMenu(null)}>
       <PageHeader
         back={
           <button className="btn btn-outline btn-icon" onClick={() => nav('/regions')} title="رجوع للقواطع">
@@ -171,8 +186,8 @@ export default function Stores() {
         }
       />
 
-      <div className="card">
-        <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-4 dark:border-slate-800">
+      <div className="card card-table" data-paged>
+        <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-3 dark:border-slate-800 xl:p-4">
           <SearchBox value={q} onChange={setQ} placeholder="ابحث برقم المظلة أو اسم المستأجر أو الهاتف..." />
           <Segmented value={filter} onChange={setFilter} options={FILTERS} />
           <div className="ms-auto flex items-center gap-2">
@@ -196,7 +211,7 @@ export default function Stores() {
             action={!data?.length && can('stores', 'add') && <button className="btn btn-primary" onClick={() => setStoreDlg({ open: true, store: null })}><Plus className="h-4 w-4" /> إضافة مظلة</button>}
           />
         ) : (
-          <div className="table-wrap max-h-[calc(100vh-290px)]">
+          <div className="table-wrap">
             <table className="tbl">
               <thead>
                 <tr>
@@ -210,7 +225,7 @@ export default function Stores() {
                 </tr>
               </thead>
               <tbody>
-                {list.map((s) => (
+                {pg.rows.map((s, i) => (
                   <tr key={s.id}>
                     <td>
                       <span className="num inline-grid h-8 min-w-[2.5rem] place-items-center rounded-lg bg-slate-100 px-2 font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200">{s.code}</span>
@@ -259,7 +274,7 @@ export default function Stores() {
                               <MoreVertical className="h-4 w-4" />
                             </button>
                             {menu === s.id && (
-                              <div className="pop-in absolute end-0 top-9 z-20 w-48 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                              <div className={clsx('absolute end-0 z-20 w-48 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl dark:border-slate-700 dark:bg-slate-900', pg.rows.length > 6 && i >= pg.rows.length - 3 ? 'bottom-9' : 'top-9')}>
                                 {can('stores', 'edit') && (
                                   <MenuItem icon={<Pencil />} onClick={() => { setMenu(null); setStoreDlg({ open: true, store: s }) }}>تعديل المظلة</MenuItem>
                                 )}
@@ -269,7 +284,7 @@ export default function Stores() {
                                 {s.tenant_id && can('tenants', 'delete') && (
                                   <MenuItem danger icon={<Trash2 />} onClick={() => { setMenu(null); removeTenant(s) }}>حذف المستأجر</MenuItem>
                                 )}
-                                {can('stores', 'delete') && (
+                                {can('stores', 'delete') && !busy && (
                                   <MenuItem danger icon={<Trash2 />} onClick={() => { setMenu(null); removeStore(s) }}>حذف المظلة</MenuItem>
                                 )}
                               </div>
@@ -285,11 +300,12 @@ export default function Stores() {
           </div>
         )}
         {list.length > 0 && (
-          <div className="flex flex-wrap items-center gap-4 border-t border-slate-100 px-4 py-3 text-xs text-slate-500 dark:border-slate-800">
-            <span>المعروض: <b className="num">{list.length}</b></span>
-            <span>مجموع الإيجارات الشهرية: <b className="num">{money(list.filter((s) => s.tenant_id).reduce((a, s) => a + s.rent_amount, 0))} {cur}</b></span>
+          <div className="flex flex-wrap items-center gap-4 border-t border-slate-100 px-4 py-2.5 text-xs text-slate-500 dark:border-slate-800">
+            <span>المطابق للبحث: <b className="num">{list.length}</b> مظلة</span>
+            <span>مجموع الإيجارات الشهرية: <b className="num">{money(rentTotal)} {cur}</b></span>
           </div>
         )}
+        <Pager page={pg.page} pages={pg.pages} total={pg.total} size={pg.size} onPage={pg.setPage} onSize={pg.setSize} unit="مظلة" />
       </div>
 
       <StoreDialog open={storeDlg.open} store={storeDlg.store} regionId={regionId} onClose={() => setStoreDlg({ open: false })} onSaved={reload} />
@@ -329,7 +345,7 @@ function MenuItem({ icon, children, onClick, danger }: { icon: React.ReactElemen
     <button
       onClick={onClick}
       className={clsx(
-        'flex w-full items-center gap-2.5 px-3.5 py-2 text-start text-sm font-semibold transition [&>svg]:h-4 [&>svg]:w-4',
+        'flex w-full items-center gap-2.5 px-3.5 py-2 text-start text-sm font-semibold [&>svg]:h-4 [&>svg]:w-4',
         danger ? 'text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10' : 'text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800'
       )}
     >

@@ -29,7 +29,7 @@ export default function Dashboard() {
   const occupied = data && data.stores ? Math.round((data.rented / data.stores) * 100) : 0
 
   return (
-    <div className="fade-in">
+    <div>
       <PageHeader
         icon={<LayoutDashboard className="h-5 w-5" />}
         title={`${greet}، ${user?.full_name}`}
@@ -92,7 +92,7 @@ export default function Dashboard() {
                       formatter={(v: number) => [`${money(v)} ${cur}`, 'الإيرادات']}
                       labelFormatter={(l, p) => (p?.[0] ? `${l} ${p[0].payload.year}` : l)}
                     />
-                    <Area type="monotone" dataKey="total" stroke="#337dfc" strokeWidth={2.5} fill="url(#g1)" animationDuration={500} />
+                    <Area type="monotone" dataKey="total" stroke="#337dfc" strokeWidth={2.5} fill="url(#g1)" isAnimationActive={false} />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
@@ -104,7 +104,7 @@ export default function Dashboard() {
                   <div className="relative h-48" dir="ltr">
                     <ResponsiveContainer>
                       <PieChart>
-                        <Pie data={pie} dataKey="value" innerRadius={58} outerRadius={84} paddingAngle={2} stroke="none">
+                        <Pie data={pie} dataKey="value" innerRadius={58} outerRadius={84} paddingAngle={2} stroke="none" isAnimationActive={false}>
                           {pie.map((p) => (
                             <Cell key={p.key} fill={p.color} />
                           ))}
@@ -136,7 +136,7 @@ export default function Dashboard() {
           </div>
 
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-            <Card className="xl:col-span-2" title="آخر المدفوعات" actions={can('payments') && <button className="btn btn-ghost btn-sm" onClick={() => nav('/payments')}>عرض الكل</button>}>
+            <Card className="card-table xl:col-span-2" title="آخر المدفوعات" actions={can('payments') && <button className="btn btn-ghost btn-sm" onClick={() => nav('/payments')}>عرض الكل</button>}>
               {data.recent.length ? (
                 <div className="table-wrap">
                   <table className="tbl">

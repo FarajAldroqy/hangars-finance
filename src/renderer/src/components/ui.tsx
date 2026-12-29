@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode, type InputHTMLAttributes, type SelectHTMLAttributes } from 'react'
+import { Component, useEffect, useRef, useState, type ErrorInfo, type ReactNode, type InputHTMLAttributes, type SelectHTMLAttributes } from 'react'
 import clsx from 'clsx'
-import { X, Search, Loader2, Inbox, AlertTriangle } from 'lucide-react'
+import { X, Search, Loader2, Inbox, AlertTriangle, ChevronRight, ChevronLeft, ChevronsRight, ChevronsLeft } from 'lucide-react'
 import { AR_MONTHS, toLatinDigits } from '@shared/format'
+import { PAGE_SIZES } from '@/lib/hooks'
 
 export { clsx }
 
@@ -67,7 +68,7 @@ export function StatCard({
   return (
     <div
       onClick={onClick}
-      className={clsx('card group relative overflow-hidden p-5 transition', onClick && 'cursor-pointer hover:-translate-y-0.5 hover:shadow-lg')}
+      className={clsx('card group relative overflow-hidden p-5', onClick && 'cursor-pointer hover:border-brand-300 dark:hover:border-brand-500/40')}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -174,7 +175,7 @@ export function SearchBox({ value, onChange, placeholder }: { value: string; onC
 
 export function MonthSelect({ value, onChange, allowAll, className }: { value: number | null; onChange: (m: number | null) => void; allowAll?: boolean; className?: string }) {
   return (
-    <select className={clsx('input w-32', className)} value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
+    <select className={clsx('input w-36', className)} value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
       {allowAll && <option value="">كل الشهور</option>}
       {AR_MONTHS.slice(1).map((m, i) => (
         <option key={i} value={i + 1}>
@@ -190,7 +191,7 @@ export function YearSelect({ value, onChange, allowAll, className }: { value: nu
   const years: number[] = []
   for (let y = cur + 1; y >= 2020; y--) years.push(y)
   return (
-    <select className={clsx('input w-28', className)} value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
+    <select className={clsx('input w-36', className)} value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
       {allowAll && <option value="">كل السنوات</option>}
       {years.map((y) => (
         <option key={y} value={y}>
@@ -232,8 +233,12 @@ export function Segmented<T extends string>({ value, onChange, options }: { valu
 }
 
 // ------------------------------------------------------------ Modal
-/** النوافذ المفتوحة حالياً بترتيب فتحها */
+// النوافذ المفتوحة بترتيب فتحها: زر Esc يغلق العليا فقط، وتمرير الصفحة يتوقف ما دامت إحداها مفتوحة
 const modalStack: object[] = []
+
+function syncScrollLock(): void {
+  document.documentElement.classList.toggle('modal-open', modalStack.length > 0)
+}
 
 export function Modal({
   open,
@@ -255,38 +260,44 @@ export function Modal({
   /** يُعرض فوق أي نافذة أخرى مفتوحة (لنافذة التأكيد) */
   onTop?: boolean
 }) {
-  // Escape يغلق النافذة العليا فقط (وليس كل النوافذ المفتوحة فوق بعضها)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
   useEffect(() => {
     if (!open) return
     const token = {}
     modalStack.push(token)
+    syncScrollLock()
     const h = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && modalStack[modalStack.length - 1] === token) closeRef.current()
+      if (e.key === 'Escape' && modalStack[modalStack.length - 1] === token) {
+        e.stopPropagation()
+        closeRef.current()
+      }
     }
     window.addEventListener('keydown', h)
     return () => {
       window.removeEventListener('keydown', h)
-      modalStack.splice(modalStack.indexOf(token), 1)
+      const i = modalStack.indexOf(token)
+      if (i >= 0) modalStack.splice(i, 1)
+      syncScrollLock()
     }
   }, [open])
   if (!open) return null
   const w = { sm: 'max-w-md', md: 'max-w-lg', lg: 'max-w-3xl', xl: 'max-w-5xl' }[size]
   return (
-    <div className={clsx('fade-in fixed inset-0 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-sm', onTop ? 'z-[70]' : 'z-50')} onMouseDown={onClose}>
-      <div className={clsx('pop-in card flex max-h-[90vh] w-full flex-col overflow-hidden', w)} onMouseDown={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-slate-800">
-          <div className="flex items-center gap-3">
-            {icon && <div className="grid h-9 w-9 place-items-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-400">{icon}</div>}
-            <h3 className="text-base font-extrabold text-slate-900 dark:text-white">{title}</h3>
+    <div className={clsx('fixed inset-0 flex items-center justify-center bg-slate-950/50 p-3 sm:p-4', onTop ? 'z-[70]' : 'z-50')} onMouseDown={onClose}>
+      <div className={clsx('card flex max-h-[92vh] w-full flex-col overflow-hidden', w)} onMouseDown={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5 dark:border-slate-800">
+          <div className="flex min-w-0 items-center gap-3">
+            {icon && <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-400">{icon}</div>}
+            <h3 className="truncate text-base font-extrabold text-slate-900 dark:text-white">{title}</h3>
           </div>
-          <button className="btn btn-ghost btn-icon" onClick={onClose}>
+          <button className="btn btn-ghost btn-icon shrink-0" onClick={onClose} title="إغلاق">
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="overflow-y-auto px-6 py-5">{children}</div>
-        {footer && <div className="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/60 px-6 py-3.5 dark:border-slate-800 dark:bg-slate-900/60">{footer}</div>}
+        {/* خلفية معتمة صريحة: شرط ليعالَج تمرير هذا الصندوق على كرت الشاشة في شاشات ويندوز العادية */}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-white px-5 py-4 dark:bg-slate-900">{children}</div>
+        {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3 dark:border-slate-800 dark:bg-slate-900">{footer}</div>}
       </div>
     </div>
   )
@@ -358,4 +369,132 @@ export function StatusBadge({ status }: { status: string }) {
       {m.label}
     </span>
   )
+}
+
+// ------------------------------------------------------------ Pagination
+/**
+ * شريط التنقل بين الصفحات. يلتصق بأسفل النافذة ما دام الجدول ظاهراً، فيبقى في المتناول دائماً.
+ * عرض صفحة واحدة (50 صفاً افتراضياً) بدل آلاف الصفوف هو ما يُبقي التمرير والكتابة سلسين مهما كبرت البيانات.
+ */
+export function Pager({
+  page,
+  pages,
+  total,
+  size,
+  onPage,
+  onSize,
+  unit = 'سجل'
+}: {
+  page: number
+  pages: number
+  total: number
+  size: number
+  onPage: (p: number) => void
+  onSize: (n: number) => void
+  unit?: string
+}) {
+  const root = useRef<HTMLDivElement>(null)
+  const [draft, setDraft] = useState(String(page))
+  useEffect(() => setDraft(String(page)), [page])
+  if (total <= 0) return null
+  const from = (page - 1) * size + 1
+  const to = Math.min(total, page * size)
+  const go = (p: number) => {
+    const next = Math.max(1, Math.min(pages, Math.floor(p) || 1))
+    setDraft(String(next))
+    if (next === page) return
+    onPage(next)
+    // الصفحة الجديدة تُعرض من أول صف فيها
+    const card = root.current?.closest('[data-paged]')
+    if (card && card.getBoundingClientRect().top < 0) card.scrollIntoView({ block: 'start' })
+  }
+  // حقل رقم الصفحة فارغ عند مغادرته: يعود لرقم الصفحة الحالية بدل القفز إلى الأولى
+  const commit = () => (draft ? go(Number(draft)) : setDraft(String(page)))
+  const nav = 'btn btn-outline btn-icon h-8 w-8'
+  return (
+    <div
+      ref={root}
+      className="sticky bottom-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-b-2xl border-t border-slate-200 bg-white px-3 py-2 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 xl:px-4"
+    >
+      <span className="num font-semibold">
+        {from.toLocaleString('en-US')}–{to.toLocaleString('en-US')} من {total.toLocaleString('en-US')} {unit}
+      </span>
+      <div className="flex items-center gap-1" dir="rtl">
+        <button className={nav} disabled={page <= 1} onClick={() => go(1)} title="الصفحة الأولى">
+          <ChevronsRight className="h-4 w-4" />
+        </button>
+        <button className={nav} disabled={page <= 1} onClick={() => go(page - 1)} title="الصفحة السابقة">
+          <ChevronRight className="h-4 w-4" />
+        </button>
+        <span className="flex items-center gap-1.5 px-1 font-semibold">
+          صفحة
+          <input
+            className="input num h-8 w-16 px-1 text-center text-xs"
+            inputMode="numeric"
+            value={draft}
+            disabled={pages <= 1}
+            onChange={(e) => setDraft(toLatinDigits(e.target.value).replace(/\D/g, ''))}
+            onKeyDown={(e) => e.key === 'Enter' && commit()}
+            onBlur={commit}
+            title="اكتب رقم الصفحة ثم Enter"
+          />
+          من <b className="num">{pages.toLocaleString('en-US')}</b>
+        </span>
+        <button className={nav} disabled={page >= pages} onClick={() => go(page + 1)} title="الصفحة التالية">
+          <ChevronLeft className="h-4 w-4" />
+        </button>
+        <button className={nav} disabled={page >= pages} onClick={() => go(pages)} title="الصفحة الأخيرة">
+          <ChevronsLeft className="h-4 w-4" />
+        </button>
+      </div>
+      <label className="ms-auto flex items-center gap-1.5">
+        صفوف الصفحة
+        <select className="input h-8 w-20 px-2 text-xs" value={size} onChange={(e) => onSize(Number(e.target.value))}>
+          {PAGE_SIZES.map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
+  )
+}
+
+// ------------------------------------------------------------ Error boundary
+/** خطأ في رسم صفحة لا يُسقط الواجهة كلها: تظهر رسالة مع زر للمحاولة من جديد */
+export class ErrorBoundary extends Component<{ children: ReactNode; resetKey?: unknown }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null }
+
+  static getDerivedStateFromError(error: Error): { error: Error } {
+    return { error }
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.error('[ui]', error, info.componentStack)
+  }
+
+  componentDidUpdate(prev: { resetKey?: unknown }): void {
+    // الانتقال إلى صفحة أخرى يمسح الخطأ
+    if (this.state.error && prev.resetKey !== this.props.resetKey) this.setState({ error: null })
+  }
+
+  render(): ReactNode {
+    if (!this.state.error) return this.props.children
+    return (
+      <div className="card mx-auto mt-10 max-w-lg p-6 text-center">
+        <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-2xl bg-rose-50 text-rose-600 dark:bg-rose-500/10">
+          <AlertTriangle className="h-6 w-6" />
+        </div>
+        <div className="font-bold text-slate-800 dark:text-slate-100">تعذّر عرض هذه الصفحة</div>
+        <div className="mt-1 text-sm text-slate-500">بياناتك محفوظة ولم تتأثر. أعد المحاولة أو انتقل إلى صفحة أخرى.</div>
+        <div className="mt-3 break-all rounded-lg bg-slate-100 p-2 font-mono text-xs text-slate-500 dark:bg-slate-800" dir="ltr">
+          {String(this.state.error.message || this.state.error)}
+        </div>
+        <button className="btn btn-primary mt-4" onClick={() => this.setState({ error: null })}>
+          إعادة المحاولة
+        </button>
+      </div>
+    )
+  }
 }

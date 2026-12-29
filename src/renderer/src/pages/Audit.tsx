@@ -12,11 +12,11 @@ const META: Record<string, { label: string; icon: typeof CheckCircle2; cls: stri
 export default function Audit() {
   const { data, loading } = useApi<AuditRow[]>('audit:list', [])
   return (
-    <div className="fade-in">
+    <div>
       <PageHeader icon={<ScrollText className="h-5 w-5" />} title="سجل الدخول" subtitle="آخر 200 عملية دخول وخروج" />
-      <div className="card">
+      <div className="card card-table">
         {loading && !data ? <Loading /> : !data?.length ? <Empty /> : (
-          <div className="table-wrap max-h-[calc(100vh-200px)]">
+          <div className="table-wrap">
             <table className="tbl">
               <thead><tr><th>#</th><th>المستخدم</th><th>العملية</th><th>التاريخ والوقت</th></tr></thead>
               <tbody>
